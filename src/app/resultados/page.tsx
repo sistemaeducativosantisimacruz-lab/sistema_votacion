@@ -66,35 +66,60 @@ export default function ResultadosGeneralesPage() {
 
       if (partiesErr) throw partiesErr;
 
-      const { data: votesData, error: votesErr } = await supabase
-        .from(voteTable)
-        .select("partido_id, grado_votante, nivel_votante")
-        .eq("eleccion_id", election.id);
+      const fetchAllClient = async (
+        table: string,
+        columns: string,
+        applyFilter?: (q: any) => any
+      ) => {
+        const rows: any[] = [];
+        let from = 0;
+        const step = 1000;
+        while (true) {
+          let query = supabase.from(table).select(columns);
+          if (applyFilter) query = applyFilter(query);
+          const { data, error } = await query
+            .order("id", { ascending: true })
+            .range(from, from + step - 1);
+          if (error) throw error;
+          if (!data || data.length === 0) break;
+          rows.push(...data);
+          if (data.length < step) break;
+          from += step;
+        }
+        return rows;
+      };
 
-      if (votesErr) throw votesErr;
+      const votesData = await fetchAllClient(
+        voteTable,
+        "id, partido_id, grado_votante, nivel_votante",
+        q => q.eq("eleccion_id", election.id)
+      );
 
       let electorsData: any[] = [];
       if (isApafa) {
-        // En APAFA contamos familias únicas registradas en apoderados
-        const { data: apoderadosData, error: apoErr } = await supabase
-          .from("apoderados")
-          .select("familia_id, ya_voto, grado, nivel");
-        if (apoErr) throw apoErr;
+        // En APAFA contamos todas las familias únicas registradas en apoderados
+        const apoderadosData = await fetchAllClient(
+          "apoderados",
+          "id, familia_id, ya_voto, grado, nivel"
+        );
 
-        // Deduplicar por familia_id
+        // Deduplicar por familia_id preservando si algún miembro votó
         const famMap = new Map();
-        (apoderadosData || []).forEach(a => {
-          if (!famMap.has(a.familia_id)) famMap.set(a.familia_id, a);
+        apoderadosData.forEach(a => {
+          const prev = famMap.get(a.familia_id);
+          if (!prev) {
+            famMap.set(a.familia_id, a);
+          } else if (a.ya_voto && !prev.ya_voto) {
+            famMap.set(a.familia_id, { ...prev, ya_voto: true });
+          }
         });
         electorsData = Array.from(famMap.values());
       } else {
-        const { data: studentsData, error: studentsErr } = await supabase
-          .from("estudiantes")
-          .select("ya_voto, grado, nivel")
-          .neq('rol', 'superadmin')
-          .neq('rol', 'administrador');
-        if (studentsErr) throw studentsErr;
-        electorsData = studentsData || [];
+        electorsData = await fetchAllClient(
+          "estudiantes",
+          "id, ya_voto, grado, nivel",
+          q => q.neq("rol", "superadmin").neq("rol", "administrador")
+        );
       }
 
       setRawParties(partiesData || []);

@@ -13,6 +13,135 @@ async function ensureSuperAdmin() {
   return session;
 }
 
+function normalizeDni8(raw?: string | null): string {
+  const digits = (raw || "").toString().replace(/\D/g, "").trim();
+  return digits ? digits.padStart(8, "0") : "";
+}
+
+async function fetchAllRows<T = any>(
+  table: string,
+  columns: string,
+  applyFilter?: (q: any) => any,
+  orderBy: string = "id"
+): Promise<T[]> {
+  const rows: T[] = [];
+  let from = 0;
+  const step = 1000;
+
+  while (true) {
+    let query = supabaseAdmin.from(table).select(columns);
+    if (applyFilter) {
+      query = applyFilter(query);
+    }
+    const { data, error } = await query
+      .order(orderBy, { ascending: true })
+      .range(from, from + step - 1);
+
+    if (error) throw error;
+    if (!data || data.length === 0) break;
+
+    rows.push(...(data as T[]));
+    if (data.length < step) break;
+    from += step;
+  }
+
+  return rows;
+}
+
+function buildVotedLookups(votes: Array<{ familia_id?: string | null }>) {
+  const votedFamiliaIds = new Set<string>();
+  const votedDniTokens = new Set<string>();
+
+  for (const v of votes) {
+    const fId = (v.familia_id || "").trim();
+    if (!fId) continue;
+    votedFamiliaIds.add(fId);
+    const norm = normalizeDni8(fId.replace(/^FAM-/i, ""));
+    if (norm) votedDniTokens.add(norm);
+  }
+
+  return { votedFamiliaIds, votedDniTokens };
+}
+
+/**
+ * Consolida el estado real de votación por familia cruzando `apoderados` con `votos_apafa`.
+ * Si `persistSync` es true, actualiza en BD los registros de familias votantes cuyo `ya_voto` quedó en false.
+ */
+async function reconcileFamiliesWithVotes<T extends {
+  id?: string;
+  dni?: string | null;
+  familia_id?: string | null;
+  ya_voto?: boolean | null;
+  voto_emitido_por?: string | null;
+}>(
+  apoderados: T[],
+  votes: Array<{ familia_id?: string | null }>,
+  persistSync: boolean = false
+) {
+  const { votedFamiliaIds, votedDniTokens } = buildVotedLookups(votes);
+  const familiasMap = new Map<string, T[]>();
+
+  for (const a of apoderados) {
+    const famKey = (a.familia_id || "").trim() || `FAM-${normalizeDni8(a.dni)}`;
+    if (!familiasMap.has(famKey)) {
+      familiasMap.set(famKey, []);
+    }
+    familiasMap.get(famKey)!.push(a);
+  }
+
+  let familiasVotaron = 0;
+  const updatesByDetail = new Map<string, string[]>();
+
+  for (const [famKey, members] of familiasMap.entries()) {
+    const hasFlag = members.some(m => Boolean(m.ya_voto));
+    const matchesBallot =
+      votedFamiliaIds.has(famKey) ||
+      members.some(m => {
+        const d = normalizeDni8(m.dni);
+        return Boolean(d && votedDniTokens.has(d));
+      });
+
+    if (!hasFlag && !matchesBallot) continue;
+
+    familiasVotaron++;
+    const existingDetail = members.find(m => m.voto_emitido_por)?.voto_emitido_por || "Voto registrado en urna";
+
+    for (const m of members) {
+      const targetDetail = m.voto_emitido_por || existingDetail;
+      if (!m.ya_voto && persistSync && m.id) {
+        if (!updatesByDetail.has(targetDetail)) {
+          updatesByDetail.set(targetDetail, []);
+        }
+        updatesByDetail.get(targetDetail)!.push(m.id);
+      }
+      m.ya_voto = true;
+      if (!m.voto_emitido_por) {
+        m.voto_emitido_por = targetDetail;
+      }
+    }
+  }
+
+  if (persistSync && updatesByDetail.size > 0) {
+    for (const [detail, ids] of updatesByDetail.entries()) {
+      for (let i = 0; i < ids.length; i += 100) {
+        const chunk = ids.slice(i, i + 100);
+        await supabaseAdmin
+          .from("apoderados")
+          .update({
+            ya_voto: true,
+            voto_emitido_por: detail
+          })
+          .in("id", chunk);
+      }
+    }
+  }
+
+  return {
+    totalFamilias: familiasMap.size,
+    familiasVotaron
+  };
+}
+
 // -------------------------------------------------------------
 // 1. AUTENTICACIÓN Y EMISIÓN DE VOTO APAFA
 // -------------------------------------------------------------
@@ -758,13 +887,13 @@ export async function generateMockVotesApafaAction(electionId: string, count: nu
     if (partyErr) throw partyErr;
     const partyIds = (partiesData || []).map(p => p.id);
 
-    // 2. Obtener apoderados reales de la base de datos
-    const { data: apoderados, error: apoErr } = await supabaseAdmin
-      .from("apoderados")
-      .select("id, dni, nombres, apellidos, parentesco, familia_id, ya_voto, nivel, grado, seccion")
-      .order("creado_en", { ascending: true });
-
-    if (apoErr) throw apoErr;
+    // 2. Obtener todos los apoderados reales de la base de datos (con paginación)
+    const apoderados = await fetchAllRows(
+      "apoderados",
+      "id, dni, nombres, apellidos, parentesco, familia_id, ya_voto, nivel, grado, seccion",
+      undefined,
+      "creado_en"
+    );
 
     if (!apoderados || apoderados.length === 0) {
       throw new Error("No hay apoderados registrados en el padrón de APAFA. Sube primero el archivo Excel del Padrón.");
@@ -882,73 +1011,92 @@ export async function uploadPadronApafaAction(apoderadosList: any[]) {
       throw new Error("No hay registros de apoderados válidos para cargar.");
     }
 
-    // 1. Obtener el historial de votos y los DNIs de las personas que efectivamente votaron
-    // Paginando de 1000 en 1000 para superar el límite de Supabase
-    const existingMap = new Map<string, any>();
+    // 1. Obtener el historial de votos desde apoderados y votos_apafa (paginando para superar límite de 1000 filas)
     const votedDnis = new Set<string>();
-    const votedInfoByDni = new Map<string, string>();
+    const votedFamIds = new Set<string>();
+    const votedInfoByKey = new Map<string, string>();
 
     try {
-      let from = 0;
-      const step = 1000;
-      while (true) {
-        const { data: chunk, error: exErr } = await supabaseAdmin
-          .from("apoderados")
-          .select("id, dni, familia_id, hijos, grado, seccion, nivel, ya_voto, voto_emitido_por")
-          .range(from, from + step - 1);
+      const existingApoderados = await fetchAllRows(
+        "apoderados",
+        "id, dni, familia_id, ya_voto, voto_emitido_por"
+      );
 
-        if (exErr || !chunk || chunk.length === 0) break;
+      for (const item of existingApoderados) {
+        if (!item.ya_voto) continue;
+        const cleanDniVal = normalizeDni8(item.dni);
+        const info = item.voto_emitido_por || "Voto de familia ya emitido";
 
-        for (const item of chunk) {
-          const cleanDniVal = (item.dni || "").toString().trim().padStart(8, "0");
-          existingMap.set(cleanDniVal, item);
-
-          if (item.ya_voto) {
-            // Extraer el DNI del apoderado que efectivamente emitió el voto
-            let specificVoterDni = "";
-            if (item.voto_emitido_por) {
-              const match = item.voto_emitido_por.match(/DNI\s*([0-9]{7,9})/i);
-              if (match && match[1]) {
-                specificVoterDni = match[1].padStart(8, "0");
-              }
-            }
-
-            if (specificVoterDni) {
-              votedDnis.add(specificVoterDni);
-              votedInfoByDni.set(specificVoterDni, item.voto_emitido_por);
-            } else {
-              // Si no tiene detalle con DNI explícito, registrar este DNI como votante
-              votedDnis.add(cleanDniVal);
-              votedInfoByDni.set(cleanDniVal, item.voto_emitido_por || "Voto de familia ya emitido");
-            }
-          }
+        if (cleanDniVal) {
+          votedDnis.add(cleanDniVal);
+          votedInfoByKey.set(cleanDniVal, info);
         }
+        if (item.familia_id) {
+          votedFamIds.add(item.familia_id);
+          votedInfoByKey.set(item.familia_id, info);
+        }
+        const match = item.voto_emitido_por?.match(/DNI\s*([0-9]{7,9})/i);
+        if (match && match[1]) {
+          const specificVoterDni = normalizeDni8(match[1]);
+          votedDnis.add(specificVoterDni);
+          votedInfoByKey.set(specificVoterDni, item.voto_emitido_por);
+        }
+      }
 
-        if (chunk.length < step) break;
-        from += step;
+      const { data: activeElection } = await supabaseAdmin
+        .from("elecciones_apafa")
+        .select("id")
+        .eq("esta_activa", true)
+        .limit(1)
+        .maybeSingle();
+
+      if (activeElection?.id) {
+        const activeVotes = await fetchAllRows(
+          "votos_apafa",
+          "id, familia_id",
+          q => q.eq("eleccion_id", activeElection.id)
+        );
+        const { votedFamiliaIds, votedDniTokens } = buildVotedLookups(activeVotes);
+        for (const fId of votedFamiliaIds) {
+          votedFamIds.add(fId);
+          if (!votedInfoByKey.has(fId)) votedInfoByKey.set(fId, "Voto registrado en urna");
+        }
+        for (const d of votedDniTokens) {
+          votedDnis.add(d);
+          if (!votedInfoByKey.has(d)) votedInfoByKey.set(d, "Voto registrado en urna");
+        }
       }
     } catch (e) {
       console.warn("Aviso al consultar apoderados existentes:", e);
     }
 
-    // 2. Procesar cada apoderado con su nueva estructura familiar limpia
-    // Cada fila del Excel corresponde al estudiante y sus respectivos padres.
-    // Si la misma pareja de padres aparece en varias listas, comparten la misma familia_id
-    // y se preserva el principio de 1 voto por familia sin contaminar a otras familias.
-    const mergedList = apoderadosList.map(ap => {
-      // Obtener los DNIs que conforman esta familia
-      // Formato: "FAM-12345678_87654321" o "FAM-12345678"
-      const familyDnis = (ap.familia_id || "")
-        .replace(/^FAM-/, "")
-        .split("_")
-        .map((d: string) => d.trim().padStart(8, "0"))
-        .filter(Boolean);
+    // Indexar todos los DNIs que conforman cada familia en la nueva importación
+    const incomingDnisByFamilia = new Map<string, string[]>();
+    for (const ap of apoderadosList) {
+      const famId = (ap.familia_id || "").trim();
+      const dniNorm = normalizeDni8(ap.dni);
+      if (!famId) continue;
+      if (!incomingDnisByFamilia.has(famId)) {
+        incomingDnisByFamilia.set(famId, []);
+      }
+      if (dniNorm) incomingDnisByFamilia.get(famId)!.push(dniNorm);
+    }
 
-      // Si algún miembro de esta familia emitió voto, la familia ya votó
-      const voterDniInFamily = familyDnis.find((d: string) => votedDnis.has(d));
-      const hasVoted = Boolean(voterDniInFamily);
-      const voteInfo = voterDniInFamily
-        ? (votedInfoByDni.get(voterDniInFamily) || "Voto de familia ya emitido")
+    // 2. Procesar cada apoderado preservando el voto si la familia o cualquiera de sus integrantes ya votó
+    const mergedList = apoderadosList.map(ap => {
+      const famId = (ap.familia_id || "").trim();
+      const rawFamTokens = famId
+        .replace(/^FAM-/i, "")
+        .split("_")
+        .map((d: string) => normalizeDni8(d))
+        .filter(Boolean);
+      const memberDnis = incomingDnisByFamilia.get(famId) || [];
+      const candidateDnis = Array.from(new Set([...memberDnis, ...rawFamTokens]));
+
+      const matchedDni = candidateDnis.find((d: string) => votedDnis.has(d));
+      const hasVoted = Boolean(matchedDni || (famId && votedFamIds.has(famId)));
+      const voteInfo = hasVoted
+        ? ((matchedDni && votedInfoByKey.get(matchedDni)) || votedInfoByKey.get(famId) || "Voto de familia ya emitido")
         : null;
 
       return {
@@ -1055,22 +1203,25 @@ export async function getAllApoderadosForExportAction() {
   try {
     await ensureSuperAdmin();
 
-    const allApoderados: any[] = [];
-    let from = 0;
-    const step = 1000;
+    const allApoderados = await fetchAllRows(
+      "apoderados",
+      "id, dni, nombres, apellidos, parentesco, familia_id, hijos, nivel, grado, seccion, ya_voto, voto_emitido_por"
+    );
 
-    while (true) {
-      const { data, error } = await supabaseAdmin
-        .from("apoderados")
-        .select("id, dni, nombres, apellidos, parentesco, familia_id, hijos, nivel, grado, seccion, ya_voto, voto_emitido_por")
-        .range(from, from + step - 1);
+    const { data: activeElection } = await supabaseAdmin
+      .from("elecciones_apafa")
+      .select("id")
+      .eq("esta_activa", true)
+      .limit(1)
+      .maybeSingle();
 
-      if (error) throw error;
-      if (!data || data.length === 0) break;
-
-      allApoderados.push(...data);
-      if (data.length < step) break;
-      from += step;
+    if (activeElection?.id && allApoderados.length > 0) {
+      const votes = await fetchAllRows(
+        "votos_apafa",
+        "id, familia_id",
+        q => q.eq("eleccion_id", activeElection.id)
+      );
+      await reconcileFamiliesWithVotes(allApoderados, votes, false);
     }
 
     return { success: true, data: allApoderados };
@@ -1298,72 +1449,39 @@ export async function getProgresoApafaDataAction() {
       .select("id, nombre, numero_lista, logo_url, color")
       .eq("eleccion_id", election.id);
 
-    // 3. Obtener votos emitidos
-    const { data: votes } = await supabaseAdmin
-      .from("votos_apafa")
-      .select("id, partido_id, familia_id, nivel_votante, grado_votante, seccion_votante")
-      .eq("eleccion_id", election.id);
+    // 3. Obtener TODOS los votos emitidos (con paginación)
+    const votes = await fetchAllRows(
+      "votos_apafa",
+      "id, partido_id, familia_id, nivel_votante, grado_votante, seccion_votante",
+      q => q.eq("eleccion_id", election.id)
+    );
 
-    // 4. Obtener estadísticas del padrón (Familias únicas y Apoderados)
-    const { data: apoderados } = await supabaseAdmin
-      .from("apoderados")
-      .select("id, familia_id, ya_voto, nivel, grado, seccion");
+    // 4. Obtener TODO el padrón de apoderados (paginando para evitar el límite de 1000 filas de Supabase)
+    const apoderados = await fetchAllRows(
+      "apoderados",
+      "id, dni, familia_id, ya_voto, voto_emitido_por, nivel, grado, seccion"
+    );
 
-    const totalApoderados = apoderados ? apoderados.length : 0;
-    
-    // Contar familias únicas
-    const familiasMap = new Map<string, { ya_voto: boolean; nivel?: string; grado?: string; seccion?: string }>();
-    if (apoderados) {
-      for (const a of apoderados) {
-        if (!familiasMap.has(a.familia_id)) {
-          familiasMap.set(a.familia_id, {
-            ya_voto: a.ya_voto,
-            nivel: a.nivel,
-            grado: a.grado,
-            seccion: a.seccion
-          });
-        }
-      }
-    }
+    const totalApoderados = apoderados.length;
 
-    const totalFamilias = familiasMap.size;
-    let familiasVotaron = 0;
-    for (const f of familiasMap.values()) {
-      if (f.ya_voto) familiasVotaron++;
-    }
-
-    // Si existen votos emitidos en votos_apafa pero el padrón aún no se marcó (ej. simulaciones previas)
-    if (familiasVotaron === 0 && votes && votes.length > 0 && apoderados && apoderados.length > 0) {
-      const allFamilyIds = Array.from(familiasMap.keys());
-      const countToMark = Math.min(votes.length, totalFamilias);
-      const familiesToMark = allFamilyIds.slice(0, countToMark);
-
-      if (familiesToMark.length > 0) {
-        for (let i = 0; i < familiesToMark.length; i += 100) {
-          const chunk = familiesToMark.slice(i, i + 100);
-          await supabaseAdmin
-            .from("apoderados")
-            .update({
-              ya_voto: true,
-              voto_emitido_por: "Votó (Simulacro registrado)"
-            })
-            .in("familia_id", chunk);
-        }
-        familiasVotaron = familiesToMark.length;
-      }
-    }
+    // 5. Consolidar familias únicas y sincronizar en BD cualquier familia con voto en votos_apafa cuyo ya_voto quedó en false
+    const { totalFamilias, familiasVotaron } = await reconcileFamiliesWithVotes(
+      apoderados,
+      votes,
+      true
+    );
 
     return {
       success: true,
       election,
       parties: parties || [],
-      votes: votes || [],
+      votes,
       stats: {
         totalApoderados,
         totalFamilias,
         familiasVotaron,
         porcentajeParticipacion: totalFamilias > 0 ? (familiasVotaron / totalFamilias) * 100 : 0,
-        totalVotosEmitidos: votes ? votes.length : 0
+        totalVotosEmitidos: votes.length
       }
     };
   } catch (err: any) {
