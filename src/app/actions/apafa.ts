@@ -1071,15 +1071,31 @@ export async function archiveApafaElectionAction(electionId: string) {
       false
     );
 
+    const totalVotes = votes.length;
+    const validVotes = votes.filter((v: any) => v.partido_id !== null).length;
+    const blankVotes = totalVotes - validVotes;
+
+    const partiesWithStats = (partiesData || []).map((p: any) => {
+      const pVotes = votes.filter((v: any) => v.partido_id === p.id).length;
+      return {
+        ...p,
+        votos: pVotes,
+        porcentaje: totalVotes > 0 ? (pVotes / totalVotes) * 100 : 0
+      };
+    });
+
     const snapshotPayload = {
       archived: true,
       archived_at: new Date().toISOString(),
-      parties: partiesData || [],
+      parties: partiesWithStats,
+      blankVotes,
+      validVotes,
+      totalVotes,
       stats: {
         totalApoderados: apoderados.length,
         totalFamilias,
         familiasVotaron,
-        totalVotosEmitidos: votes.length,
+        totalVotosEmitidos: totalVotes,
         porcentajeParticipacion: totalFamilias > 0 ? (familiasVotaron / totalFamilias) * 100 : 0
       }
     };
@@ -1158,12 +1174,16 @@ export async function getHistoricalApafaResultsAction(eleccionId: string) {
 
     let partiesSnapshot: any[] = [];
     let snapshotStats: any = null;
+    let snapshotBlankVotes = 0;
+    let snapshotTotalVotes = 0;
 
     if (Array.isArray(rawSnap)) {
       partiesSnapshot = rawSnap;
     } else if (rawSnap && typeof rawSnap === "object") {
       partiesSnapshot = Array.isArray(rawSnap.parties) ? rawSnap.parties : [];
       snapshotStats = rawSnap.stats || null;
+      snapshotBlankVotes = Number(rawSnap.blankVotes || 0);
+      snapshotTotalVotes = Number(rawSnap.totalVotes || snapshotStats?.totalVotosEmitidos || 0);
     }
 
     if (partiesSnapshot.length === 0) {
@@ -1175,12 +1195,16 @@ export async function getHistoricalApafaResultsAction(eleccionId: string) {
       partiesSnapshot = fallbackParties || [];
     }
 
-    const totalVotes = votes.length;
-    const validVotes = votes.filter(v => v.partido_id !== null).length;
-    const blankVotes = totalVotes - validVotes;
+    const useLiveVotes = votes.length > 0 || snapshotTotalVotes === 0;
+    const totalVotes = useLiveVotes ? votes.length : snapshotTotalVotes;
+    const blankVotes = useLiveVotes
+      ? votes.filter(v => v.partido_id !== null ? false : true).length
+      : snapshotBlankVotes;
 
     const results = partiesSnapshot.map((p: any) => {
-      const pVotes = votes.filter(v => v.partido_id === p.id).length;
+      const pVotes = useLiveVotes
+        ? votes.filter(v => v.partido_id === p.id).length
+        : Number(p.votos || 0);
       return {
         ...p,
         votos: pVotes,

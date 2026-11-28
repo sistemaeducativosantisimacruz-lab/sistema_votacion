@@ -10,7 +10,7 @@ import { supabase } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import { getAdminSessionAction, logoutAdminAction } from "@/app/actions/auth";
 import { getAdminsAction, createManualAdminAction, editManualAdminAction, demoteAdminAction, promoteStudentToComiteAction, promoteParentToComiteAction, updateCargoAction, createStudentAction } from "@/app/actions/admin";
-import { deleteElectionAction, updateElectionStatusAction, deletePartyAction, updateStudentsVoteStatusAction, deleteVotesByElectionAction, insertMockVotesAction, insertElectionAction, upsertPartyAction, updateElectionDataAction, updatePartyCandidatesAction, getCargosAction } from "@/app/actions/plantilla";
+import { deleteElectionAction, updateElectionStatusAction, deletePartyAction, updateStudentsVoteStatusAction, deleteVotesByElectionAction, insertMockVotesAction, insertElectionAction, upsertPartyAction, updateElectionDataAction, updatePartyCandidatesAction, getCargosAction, archiveEscolarElectionAction, getHistoricalEscolarResultsAction } from "@/app/actions/plantilla";
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import ApafaAdminView from "./ApafaAdminView";
@@ -228,6 +228,7 @@ export default function AdminDashboard() {
   const [historicalResults, setHistoricalResults] = useState<any[]>([]);
   const [historicalRawVotes, setHistoricalRawVotes] = useState<any[]>([]);
   const [historicalApafaStats, setHistoricalApafaStats] = useState<any | null>(null);
+  const [historicalEscolarStats, setHistoricalEscolarStats] = useState<any | null>(null);
   const [historicalLoading, setHistoricalLoading] = useState(false);
 
   const loadHistoricalElections = async (scopeOverride?: "escolar" | "apafa") => {
@@ -240,8 +241,9 @@ export default function AdminDashboard() {
 
     const { data } = await supabase
       .from('elecciones')
-      .select('id, titulo, creado_en')
+      .select('id, titulo, creado_en, fecha_votacion')
       .eq('esta_activa', false)
+      .not('snapshot_historico', 'is', null)
       .order('creado_en', { ascending: false });
     if (data) setHistoricalElections(data);
   };
@@ -581,6 +583,7 @@ export default function AdminDashboard() {
     if (!elecId) {
       setHistoricalResults([]);
       setHistoricalApafaStats(null);
+      setHistoricalEscolarStats(null);
       return;
     }
     setHistoricalLoading(true);
@@ -591,49 +594,16 @@ export default function AdminDashboard() {
         setHistoricalRawVotes(res.rawVotes || []);
         setHistoricalResults(res.results || []);
         setHistoricalApafaStats(res.stats || null);
+        setHistoricalEscolarStats(null);
         return;
       }
 
       setHistoricalApafaStats(null);
-      const { data: elecData } = await supabase.from('elecciones').select('snapshot_historico').eq('id', elecId).single();
-      const { data: votesData } = await supabase.from('votos').select('partido_id, grado_votante, nivel_votante').eq('eleccion_id', elecId);
-      
-      setHistoricalRawVotes(votesData || []);
-
-      let partiesSnapshot: any[] = [];
-      if (elecData && elecData.snapshot_historico) {
-        partiesSnapshot = typeof elecData.snapshot_historico === 'string' 
-          ? JSON.parse(elecData.snapshot_historico) 
-          : elecData.snapshot_historico;
-      }
-
-      const totalVotes = votesData ? votesData.length : 0;
-      const validVotes = votesData ? votesData.filter(v => v.partido_id !== null).length : 0;
-      const blankVotes = totalVotes - validVotes;
-
-      const results = partiesSnapshot.map((p: any) => {
-        const pVotes = votesData ? votesData.filter(v => v.partido_id === p.id).length : 0;
-        return {
-          ...p,
-          votos: pVotes,
-          porcentaje: totalVotes > 0 ? (pVotes / totalVotes) * 100 : 0
-        };
-      });
-
-      results.sort((a: any, b: any) => b.votos - a.votos);
-
-      if (blankVotes > 0) {
-        results.push({
-          id: 'blanco',
-          nombre: 'Votos en Blanco',
-          logo_url: null,
-          votos: blankVotes,
-          porcentaje: totalVotes > 0 ? (blankVotes / totalVotes) * 100 : 0,
-          partido_candidatos: []
-        });
-      }
-
-      setHistoricalResults(results);
+      const res = await getHistoricalEscolarResultsAction(elecId);
+      if (res.error) throw new Error(res.error);
+      setHistoricalRawVotes(res.rawVotes || []);
+      setHistoricalResults(res.results || []);
+      setHistoricalEscolarStats(res.stats || null);
     } catch (err) {
       console.error("Error loading historical results:", err);
     } finally {
@@ -983,6 +953,7 @@ export default function AdminDashboard() {
       setHistoricalResults([]);
       setHistoricalRawVotes([]);
       setHistoricalApafaStats(null);
+      setHistoricalEscolarStats(null);
       loadHistoricalElections(systemScope);
     }
   }, [activeTab, isSuperAdmin, editingWorkspace, isMounted, systemScope]);
@@ -1146,7 +1117,12 @@ export default function AdminDashboard() {
   // ---------------- PLANTILLA ----------------
   const loadWorkspaceData = async (workspace: "oficial" | "simulacro") => {
     setLoading(true);
-    let query = supabase.from("elecciones").select("*").order("creado_en", { ascending: false }).limit(1);
+    let query = supabase
+      .from("elecciones")
+      .select("*")
+      .is("snapshot_historico", null)
+      .order("creado_en", { ascending: false })
+      .limit(1);
     
     if (workspace === "simulacro") {
       query = query.ilike("titulo", "[PRUEBA]%");
@@ -1417,18 +1393,25 @@ export default function AdminDashboard() {
     if (!electionId) return;
     setLoading(true);
     try {
-      // 1 y 2. Tomar el Snapshot Histórico y desactivar
-      await deactivateElectionWithSnapshot(electionId);
+      const res = await archiveEscolarElectionAction(electionId);
+      if (res?.error) throw new Error(res.error);
 
-      // 3. Limpiar padrón (quitar bandera de ya votó para la próxima elección)
-      await updateStudentsVoteStatusAction(false);
-      
       setElectionId(null);
       setElectionTitle(editingWorkspace === "simulacro" ? "Simulacro Electoral" : "Elecciones Escolares");
       setElectionYear(new Date().getFullYear().toString());
+      setElectionDate("");
+      setIsOfficialElectionActive(false);
       setParties([]);
+      setProgresoData([]);
+      setPadronResults([]);
+      setPadronTotalCount(0);
       setShowArchiveConfirm(false);
-      setPlantillaMessage({ type: 'success', text: "Elección archivada correctamente con su Snapshot Histórico. Puedes iniciar un nuevo proceso." });
+      await checkSystemStatus();
+      await loadAdmins();
+      setPlantillaMessage({
+        type: 'success',
+        text: "Elección archivada en el Historial Electoral. Se limpiaron las listas, el padrón de estudiantes y el comité electoral escolar."
+      });
     } catch (err: any) {
       setPlantillaMessage({ type: 'error', text: "Error al archivar: " + err.message });
       setShowArchiveConfirm(false);
@@ -1530,11 +1513,11 @@ export default function AdminDashboard() {
     setLoading(true);
     try {
       if (systemIsTestMode) {
-        // Apagar todas las elecciones activas (incluyendo las de prueba)
+        // Apagar todas las elecciones activas sin archivar
         const { data: activeElecs } = await supabase.from("elecciones").select("id").eq("esta_activa", true);
         if (activeElecs && activeElecs.length > 0) {
           for (const elec of activeElecs) {
-            await deactivateElectionWithSnapshot(elec.id);
+            await updateElectionStatusAction(elec.id, false);
           }
         }
         
@@ -1543,18 +1526,18 @@ export default function AdminDashboard() {
         setPlantillaMessage({ type: 'success', text: "Simulacro electoral detenido." });
       } else {
         // Iniciar Modo Prueba
-        const { data: testElec } = await supabase.from("elecciones").select("id").ilike("titulo", "[PRUEBA]%").order("creado_en", { ascending: false }).limit(1).maybeSingle();
+        const { data: testElec } = await supabase.from("elecciones").select("id").is("snapshot_historico", null).ilike("titulo", "[PRUEBA]%").order("creado_en", { ascending: false }).limit(1).maybeSingle();
         if (!testElec) {
           setPlantillaMessage({ type: 'error', text: "Debes guardar al menos una configuración en la pestaña 'Simulacro' antes de iniciar la prueba." });
           setLoading(false);
           return;
         }
 
-        // Apagar todas las elecciones activas actuales (reales o simulacros previos)
+        // Apagar todas las elecciones activas actuales sin archivar
         const { data: activeElecs } = await supabase.from("elecciones").select("id").eq("esta_activa", true);
         if (activeElecs && activeElecs.length > 0) {
           for (const elec of activeElecs) {
-            await deactivateElectionWithSnapshot(elec.id);
+            await updateElectionStatusAction(elec.id, false);
           }
         }
         
@@ -1581,21 +1564,19 @@ export default function AdminDashboard() {
         return;
       }
       if (isOfficialElectionActive) {
-        // Apagar
-        await deactivateElectionWithSnapshot(electionId);
+        // Pausar sin archivar
+        await updateElectionStatusAction(electionId, false);
         setIsOfficialElectionActive(false);
         setPlantillaMessage({ type: 'success', text: "Votaciones oficiales detenidas." });
       } else {
-        // Apagar todas las otras activas
+        // Apagar todas las otras activas sin archivar
         const { data: activeElecs } = await supabase.from("elecciones").select("id").eq("esta_activa", true);
         if (activeElecs && activeElecs.length > 0) {
           for (const elec of activeElecs) {
-            await deactivateElectionWithSnapshot(elec.id);
+            await updateElectionStatusAction(elec.id, false);
           }
         }
-        // Resetear padrón para iniciar la votación oficial limpia
-        await updateStudentsVoteStatusAction(false);
-        // Encender la oficial
+        // Encender la oficial (solo limpia marcas de simulacro si aún tiene 0 votos)
         await updateElectionStatusAction(electionId, true);
         setIsOfficialElectionActive(true);
         setPlantillaMessage({ type: 'success', text: "¡Votaciones Oficiales iniciadas!" });
@@ -3142,6 +3123,24 @@ export default function AdminDashboard() {
               </div>
             ) : selectedHistoricalElection && historicalResults.length > 0 ? (
               <div className="flex flex-col gap-4">
+                {systemScope === "escolar" && historicalEscolarStats && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-2">
+                    <div className="p-4 rounded-2xl bg-card border border-border shadow-sm">
+                      <p className="text-xs uppercase font-bold text-muted-foreground">Estudiantes en Padrón</p>
+                      <p className="text-2xl font-black mt-1">{historicalEscolarStats.totalEstudiantes ?? 0}</p>
+                    </div>
+                    <div className="p-4 rounded-2xl bg-card border border-border shadow-sm">
+                      <p className="text-xs uppercase font-bold text-muted-foreground">Total Votos Emitidos</p>
+                      <p className="text-2xl font-black text-primary mt-1">{historicalEscolarStats.votosEmitidos ?? 0}</p>
+                    </div>
+                    <div className="p-4 rounded-2xl bg-card border border-border shadow-sm">
+                      <p className="text-xs uppercase font-bold text-muted-foreground">Participación</p>
+                      <p className="text-2xl font-black text-emerald-600 mt-1">
+                        {Number(historicalEscolarStats.porcentajeParticipacion || 0).toFixed(1)}%
+                      </p>
+                    </div>
+                  </div>
+                )}
                 {systemScope === "apafa" && historicalApafaStats && (
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-2">
                     <div className="p-4 rounded-2xl bg-card border border-border shadow-sm">
@@ -4019,8 +4018,8 @@ export default function AdminDashboard() {
             <p className="text-lg mb-4 text-foreground font-medium">
               ¿Estás seguro de archivar esta elección?
             </p>
-            <p className="text-sm text-muted-foreground mb-8">
-              Esta acción desactivará la elección actual y <strong>reiniciará el estado de votación de TODOS los estudiantes</strong> a cero. Esto se hace únicamente cuando un proceso electoral oficial ha concluido.
+            <p className="text-sm text-muted-foreground mb-8 leading-relaxed">
+              Esta acción guardará los resultados, votos y candidatos en el <strong>Historial Electoral</strong>, dejará las <strong>listas en 0</strong> y <strong>limpiará el padrón de estudiantes y el comité electoral escolar</strong> en Gestión de Accesos para el próximo proceso.
             </p>
             
             {archiveCountdown > 0 ? (
