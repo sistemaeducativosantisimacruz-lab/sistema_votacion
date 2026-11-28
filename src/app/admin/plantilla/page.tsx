@@ -14,7 +14,13 @@ import { deleteElectionAction, updateElectionStatusAction, deletePartyAction, up
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import ApafaAdminView from "./ApafaAdminView";
-import { getSystemVotingModeAction, setSystemVotingModeAction } from "@/app/actions/apafa";
+import {
+  getSystemVotingModeAction,
+  setSystemVotingModeAction,
+  getHistoricalApafaElectionsAction,
+  getHistoricalApafaResultsAction,
+  deleteApafaElectionAction
+} from "@/app/actions/apafa";
 
 type Party = {
   id?: string;
@@ -221,9 +227,17 @@ export default function AdminDashboard() {
   const [selectedHistoricalElection, setSelectedHistoricalElection] = useState<string>("");
   const [historicalResults, setHistoricalResults] = useState<any[]>([]);
   const [historicalRawVotes, setHistoricalRawVotes] = useState<any[]>([]);
+  const [historicalApafaStats, setHistoricalApafaStats] = useState<any | null>(null);
   const [historicalLoading, setHistoricalLoading] = useState(false);
 
-  const loadHistoricalElections = async () => {
+  const loadHistoricalElections = async (scopeOverride?: "escolar" | "apafa") => {
+    const scope = scopeOverride || systemScope;
+    if (scope === "apafa") {
+      const res = await getHistoricalApafaElectionsAction();
+      setHistoricalElections(res.data || []);
+      return;
+    }
+
     const { data } = await supabase
       .from('elecciones')
       .select('id, titulo, creado_en')
@@ -235,10 +249,15 @@ export default function AdminDashboard() {
   const handleCleanSimulacrosHistory = async () => {
     setHistoricalLoading(true);
     try {
-      await deleteElectionAction();
+      if (systemScope === "apafa") {
+        await deleteApafaElectionAction();
+      } else {
+        await deleteElectionAction();
+      }
       setSelectedHistoricalElection("");
       await loadHistoricalElections();
       setHistoricalResults([]);
+      setHistoricalApafaStats(null);
       setShowCleanSimulacrosConfirm(false);
     } catch (err: any) {
       console.error("Error cleaning simulacros:", err);
@@ -294,7 +313,10 @@ export default function AdminDashboard() {
       }
 
       // Título principal
-      centerText(`RESULTADO DE ELECCIÓN ESTUDIANTIL (${year})`, currentY, 24, true, [30, 58, 138]); // Azul oscuro
+      const pdfTitleLabel = systemScope === "apafa"
+        ? `RESULTADO DE ELECCIÓN APAFA (${year})`
+        : `RESULTADO DE ELECCIÓN ESTUDIANTIL (${year})`;
+      centerText(pdfTitleLabel, currentY, 24, true, systemScope === "apafa" ? [154, 52, 18] : [30, 58, 138]);
       currentY += 15;
       centerText(election.titulo.toUpperCase(), currentY, 18, false, [100, 100, 100]);
 
@@ -307,7 +329,7 @@ export default function AdminDashboard() {
           const logo = await loadImage('/insignia.png');
           doc.addImage(logo, 'PNG', 15, 10, 15, (logo.height * 15) / logo.width);
         } catch(e){}
-        centerText(`RESULTADO DE ELECCIÓN ESTUDIANTIL (${year})`, 20, 12, true, [100, 100, 100]);
+        centerText(pdfTitleLabel, 20, 12, true, [100, 100, 100]);
       };
       
       await drawHeaderWithSmallLogo();
@@ -336,7 +358,7 @@ export default function AdminDashboard() {
         doc.setFontSize(14);
         doc.setFont("helvetica", "bold");
         doc.setTextColor(220, 38, 38); // Rojo
-        doc.text(`PARTIDO GANADOR`, textStartX, currentY + 15);
+        doc.text(systemScope === "apafa" ? `LISTA GANADORA` : `PARTIDO GANADOR`, textStartX, currentY + 15);
         
         doc.setFontSize(18);
         doc.setTextColor(0, 0, 0);
@@ -412,9 +434,12 @@ export default function AdminDashboard() {
       doc.text(`Total de votos emitidos: ${totalVotes}`, 15, currentY);
       currentY += 20;
 
-      // Tabla de Estudiantes (Candidatos)
-      if (winner && winner.votos > 0 && winner.partido_candidatos && winner.partido_candidatos.length > 0) {
-        
+      // Tabla de Candidatos (Escolar o APAFA)
+      const hasEscolarCandidates = Boolean(winner && winner.votos > 0 && winner.partido_candidatos && winner.partido_candidatos.length > 0);
+      const apafaCandidates = Array.isArray(winner?.candidatos) ? winner.candidatos.filter((c: any) => c && (c.nombre || c.dni)) : [];
+      const hasApafaCandidates = Boolean(winner && winner.votos > 0 && apafaCandidates.length > 0);
+
+      if (hasEscolarCandidates || hasApafaCandidates) {
         if (currentY > pageHeight - 60) {
           doc.addPage();
           currentY = 30;
@@ -423,22 +448,32 @@ export default function AdminDashboard() {
 
         doc.setFontSize(14);
         doc.setFont("helvetica", "bold");
-        doc.setTextColor(30, 58, 138);
-        doc.text("Plancha Presidencial / Candidatos:", 15, currentY);
+        doc.setTextColor(systemScope === "apafa" ? 154 : 30, systemScope === "apafa" ? 52 : 58, systemScope === "apafa" ? 18 : 138);
+        doc.text(systemScope === "apafa" ? "Consejo Directivo APAFA:" : "Plancha Presidencial / Candidatos:", 15, currentY);
         currentY += 8;
 
-        const tableData = winner.partido_candidatos.map((pc: any) => [
-          pc.cargos?.descripcion || 'Cargo',
-          `${pc.estudiantes?.nombres} ${pc.estudiantes?.apellidos}`,
-          `${pc.estudiantes?.grado} ${pc.estudiantes?.seccion}`
-        ]);
+        const tableHead = systemScope === "apafa"
+          ? [['Cargo', 'Nombres y Apellidos', 'DNI']]
+          : [['Cargo', 'Nombres y Apellidos', 'Grado / Sección']];
+
+        const tableData = hasApafaCandidates
+          ? apafaCandidates.map((c: any) => [
+              c.cargo || 'Directivo',
+              c.nombre || '-',
+              c.dni || '-'
+            ])
+          : winner.partido_candidatos.map((pc: any) => [
+              pc.cargos?.descripcion || 'Cargo',
+              `${pc.estudiantes?.nombres} ${pc.estudiantes?.apellidos}`,
+              `${pc.estudiantes?.grado} ${pc.estudiantes?.seccion}`
+            ]);
 
         autoTable(doc, {
           startY: currentY,
-          head: [['Cargo', 'Nombres y Apellidos', 'Grado / Sección']],
+          head: tableHead,
           body: tableData,
           theme: 'grid',
-          headStyles: { fillColor: [30, 58, 138], textColor: 255, fontStyle: 'bold' },
+          headStyles: { fillColor: systemScope === "apafa" ? [154, 52, 18] : [30, 58, 138], textColor: 255, fontStyle: 'bold' },
           styles: { fontSize: 10, cellPadding: 5 },
           alternateRowStyles: { fillColor: [249, 250, 251] },
           margin: { left: 15, right: 15 },
@@ -482,8 +517,12 @@ export default function AdminDashboard() {
           }), 'Blanco']];
           
           const body = grados.map(grado => {
-            const row = [`${grado.replace(/[^0-9]/g, '')}° Grado`];
-            const gradeVotes = levelVotes.filter(v => String(v.grado_votante) === grado);
+            const gradeNum = grado.replace(/[^0-9]/g, '');
+            const row = [`${gradeNum}° Grado`];
+            const gradeVotes = levelVotes.filter(v => {
+              const rawG = String(v.grado_votante || '');
+              return rawG === grado || rawG.startsWith(`${gradeNum}°`) || rawG.includes(`${gradeNum}°`);
+            });
             
             validPartiesList.forEach(p => {
               row.push(gradeVotes.filter(v => v.partido_id === p.id).length.toString());
@@ -519,11 +558,16 @@ export default function AdminDashboard() {
         doc.setPage(i);
         doc.setFontSize(8);
         doc.setTextColor(150, 150, 150);
-        doc.text(`Generado por Sistema de Votación Escolar - Página ${i} de ${pageCount}`, pageWidth / 2, pageHeight - 10, { align: 'center' });
+        doc.text(
+          `${systemScope === "apafa" ? "Generado por Sistema de Votación APAFA" : "Generado por Sistema de Votación Escolar"} - Página ${i} de ${pageCount}`,
+          pageWidth / 2,
+          pageHeight - 10,
+          { align: 'center' }
+        );
       }
 
       // Descargar
-      doc.save(`Resultado_Eleccion_${year}.pdf`);
+      doc.save(systemScope === "apafa" ? `Resultado_Eleccion_APAFA_${year}.pdf` : `Resultado_Eleccion_${year}.pdf`);
       setPlantillaMessage({ type: 'success', text: "PDF generado y descargado correctamente." });
     } catch (err: any) {
       console.error(err);
@@ -536,10 +580,21 @@ export default function AdminDashboard() {
   const loadHistoricalResults = async (elecId: string) => {
     if (!elecId) {
       setHistoricalResults([]);
+      setHistoricalApafaStats(null);
       return;
     }
     setHistoricalLoading(true);
     try {
+      if (systemScope === "apafa") {
+        const res = await getHistoricalApafaResultsAction(elecId);
+        if (res.error) throw new Error(res.error);
+        setHistoricalRawVotes(res.rawVotes || []);
+        setHistoricalResults(res.results || []);
+        setHistoricalApafaStats(res.stats || null);
+        return;
+      }
+
+      setHistoricalApafaStats(null);
       const { data: elecData } = await supabase.from('elecciones').select('snapshot_historico').eq('id', elecId).single();
       const { data: votesData } = await supabase.from('votos').select('partido_id, grado_votante, nivel_votante').eq('eleccion_id', elecId);
       
@@ -924,9 +979,13 @@ export default function AdminDashboard() {
     }
 
     if (activeTab === "historial") {
-      loadHistoricalElections();
+      setSelectedHistoricalElection("");
+      setHistoricalResults([]);
+      setHistoricalRawVotes([]);
+      setHistoricalApafaStats(null);
+      loadHistoricalElections(systemScope);
     }
-  }, [activeTab, isSuperAdmin, editingWorkspace, isMounted]);
+  }, [activeTab, isSuperAdmin, editingWorkspace, isMounted, systemScope]);
 
   const generateAutoPassword = (n: string, a: string, d: string) => {
     const getParts = (str: string) => str.trim().split(/\s+/).map(word => word.substring(0, 2)).join('');
@@ -3026,8 +3085,14 @@ export default function AdminDashboard() {
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 w-full">
             <header className="mb-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
               <div>
-                <h1 className="text-3xl font-bold text-foreground">Historial Electoral</h1>
-                <p className="text-muted-foreground mt-1">Consulta los resultados y candidatos de elecciones pasadas.</p>
+                <h1 className="text-3xl font-bold text-foreground">
+                  {systemScope === "apafa" ? "Historial Electoral APAFA" : "Historial Electoral"}
+                </h1>
+                <p className="text-muted-foreground mt-1">
+                  {systemScope === "apafa"
+                    ? "Consulta los resultados, participación familiar y consejo directivo de elecciones APAFA archivadas."
+                    : "Consulta los resultados y candidatos de elecciones pasadas."}
+                </p>
               </div>
               <div className="flex gap-2">
                 {selectedHistoricalElection && historicalResults.length > 0 && (
@@ -3077,6 +3142,28 @@ export default function AdminDashboard() {
               </div>
             ) : selectedHistoricalElection && historicalResults.length > 0 ? (
               <div className="flex flex-col gap-4">
+                {systemScope === "apafa" && historicalApafaStats && (
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-2">
+                    <div className="p-4 rounded-2xl bg-card border border-border shadow-sm">
+                      <p className="text-xs uppercase font-bold text-muted-foreground">Familias Asociadas</p>
+                      <p className="text-2xl font-black mt-1">{historicalApafaStats.totalFamilias ?? 0}</p>
+                    </div>
+                    <div className="p-4 rounded-2xl bg-card border border-border shadow-sm">
+                      <p className="text-xs uppercase font-bold text-muted-foreground">Familias que Votaron</p>
+                      <p className="text-2xl font-black text-amber-600 mt-1">{historicalApafaStats.familiasVotaron ?? 0}</p>
+                    </div>
+                    <div className="p-4 rounded-2xl bg-card border border-border shadow-sm">
+                      <p className="text-xs uppercase font-bold text-muted-foreground">Participación APAFA</p>
+                      <p className="text-2xl font-black text-emerald-600 mt-1">
+                        {Number(historicalApafaStats.porcentajeParticipacion || 0).toFixed(1)}%
+                      </p>
+                    </div>
+                    <div className="p-4 rounded-2xl bg-card border border-border shadow-sm">
+                      <p className="text-xs uppercase font-bold text-muted-foreground">Total Votos Emitidos</p>
+                      <p className="text-2xl font-black mt-1">{historicalApafaStats.totalVotosEmitidos ?? 0}</p>
+                    </div>
+                  </div>
+                )}
                 {historicalResults.map((party, index) => {
                   const isWinner = index === 0 && party.votos > 0;
                   const isBlanco = party.id === "blanco";
@@ -3140,6 +3227,29 @@ export default function AdminDashboard() {
                                     <p className="text-xs text-muted-foreground mt-0.5">
                                       {pc.estudiantes?.grado} {pc.estudiantes?.seccion}
                                     </p>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {!isBlanco && Array.isArray(party.candidatos) && party.candidatos.filter((c: any) => c && (c.nombre || c.dni)).length > 0 && (
+                            <div className="mt-6 pt-6 border-t border-border/50">
+                              <h4 className="text-sm font-bold mb-3 text-muted-foreground uppercase tracking-wider">Consejo Directivo APAFA</h4>
+                              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                                {party.candidatos.filter((c: any) => c && (c.nombre || c.dni)).map((cand: any, idx: number) => (
+                                  <div key={idx} className="bg-secondary/30 rounded-xl p-3 border border-border/50 flex flex-col justify-center">
+                                    <p className="text-xs font-semibold text-amber-600 mb-1">
+                                      {cand.cargo || 'Directivo'}
+                                    </p>
+                                    <p className="text-sm font-medium text-foreground truncate">
+                                      {cand.nombre || '-'}
+                                    </p>
+                                    {cand.dni && (
+                                      <p className="text-xs text-muted-foreground font-mono mt-0.5">
+                                        DNI: {cand.dni}
+                                      </p>
+                                    )}
                                   </div>
                                 ))}
                               </div>

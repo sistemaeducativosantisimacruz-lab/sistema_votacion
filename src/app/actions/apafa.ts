@@ -523,7 +523,8 @@ export async function getApafaWorkspaceDataAction(workspace: "oficial" | "simula
 
     let query = supabaseAdmin
       .from("elecciones_apafa")
-      .select("*");
+      .select("*")
+      .is("snapshot_historico", null);
 
     if (isSimulacro) {
       query = query.ilike("titulo", "[PRUEBA]%");
@@ -698,10 +699,11 @@ export async function saveSingleApafaPartyAction(params: {
     let electionId = params.electionId;
 
     if (!electionId) {
-      // Buscar o crear la elección del workspace
+      // Buscar o crear la elección vigente (no archivada) del workspace
       let q = supabaseAdmin
         .from("elecciones_apafa")
-        .select("id");
+        .select("id")
+        .is("snapshot_historico", null);
 
       if (params.isSimulacro) {
         q = q.ilike("titulo", "[PRUEBA]%");
@@ -990,12 +992,189 @@ export async function deleteApafaElectionAction(electionId?: string) {
         .from("elecciones_apafa")
         .delete()
         .ilike("titulo", "[PRUEBA]%")
-        .eq("esta_activa", false);
+        .eq("esta_activa", false)
+        .not("snapshot_historico", "is", null);
       if (error) throw error;
     }
     return { success: true };
   } catch (err: any) {
     return { error: err.message };
+  }
+}
+
+export async function archiveApafaElectionAction(electionId: string) {
+  try {
+    await ensureSuperAdmin();
+    if (!electionId) {
+      return { error: "No se proporcionó el identificador de la elección de APAFA." };
+    }
+
+    // 1. Obtener las listas y candidatos de esta elección para guardarlos en el snapshot
+    const { data: partiesData, error: partErr } = await supabaseAdmin
+      .from("partidos_apafa")
+      .select("id, nombre, numero_lista, logo_url, color, candidatos")
+      .eq("eleccion_id", electionId)
+      .order("creado_en", { ascending: true });
+
+    if (partErr) throw partErr;
+
+    // 2. Obtener votos emitidos y padrón actual para capturar estadísticas reales antes de vaciar apoderados
+    const votes = await fetchAllRows(
+      "votos_apafa",
+      "id, partido_id, familia_id, nivel_votante, grado_votante, seccion_votante",
+      q => q.eq("eleccion_id", electionId)
+    );
+
+    const apoderados = await fetchAllRows(
+      "apoderados",
+      "id, dni, familia_id, ya_voto, voto_emitido_por"
+    );
+
+    const { totalFamilias, familiasVotaron } = await reconcileFamiliesWithVotes(
+      apoderados,
+      votes,
+      false
+    );
+
+    const snapshotPayload = {
+      archived: true,
+      archived_at: new Date().toISOString(),
+      parties: partiesData || [],
+      stats: {
+        totalApoderados: apoderados.length,
+        totalFamilias,
+        familiasVotaron,
+        totalVotosEmitidos: votes.length,
+        porcentajeParticipacion: totalFamilias > 0 ? (familiasVotaron / totalFamilias) * 100 : 0
+      }
+    };
+
+    // 3. Cerrar definitivamente la elección y guardar el snapshot histórico
+    const { error: updErr } = await supabaseAdmin
+      .from("elecciones_apafa")
+      .update({
+        esta_activa: false,
+        snapshot_historico: snapshotPayload
+      })
+      .eq("id", electionId);
+
+    if (updErr) throw updErr;
+
+    // 4. Vaciar por completo el padrón de apoderados para dejarlo limpio para el siguiente proceso
+    const { error: delErr } = await supabaseAdmin
+      .from("apoderados")
+      .delete()
+      .neq("id", "00000000-0000-0000-0000-000000000000");
+
+    if (delErr) throw delErr;
+
+    return {
+      success: true,
+      archivedParties: (partiesData || []).length,
+      totalVotos: votes.length,
+      clearedApoderados: apoderados.length
+    };
+  } catch (err: any) {
+    return { error: err.message || "Error al archivar la elección de APAFA." };
+  }
+}
+
+export async function getHistoricalApafaElectionsAction() {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from("elecciones_apafa")
+      .select("id, titulo, fecha_votacion, creado_en, snapshot_historico")
+      .eq("esta_activa", false)
+      .not("snapshot_historico", "is", null)
+      .order("creado_en", { ascending: false });
+
+    if (error) {
+      if (error.message.includes("does not exist")) return { data: [] };
+      throw error;
+    }
+
+    return { data: data || [] };
+  } catch (err: any) {
+    return { error: err.message, data: [] };
+  }
+}
+
+export async function getHistoricalApafaResultsAction(eleccionId: string) {
+  try {
+    if (!eleccionId) return { error: "ID de elección no proporcionado." };
+
+    const { data: elecData, error: elecErr } = await supabaseAdmin
+      .from("elecciones_apafa")
+      .select("id, titulo, fecha_votacion, creado_en, snapshot_historico")
+      .eq("id", eleccionId)
+      .single();
+
+    if (elecErr) throw elecErr;
+
+    const votes = await fetchAllRows(
+      "votos_apafa",
+      "id, partido_id, nivel_votante, grado_votante, seccion_votante",
+      q => q.eq("eleccion_id", eleccionId)
+    );
+
+    const rawSnap = typeof elecData?.snapshot_historico === "string"
+      ? JSON.parse(elecData.snapshot_historico)
+      : elecData?.snapshot_historico;
+
+    let partiesSnapshot: any[] = [];
+    let snapshotStats: any = null;
+
+    if (Array.isArray(rawSnap)) {
+      partiesSnapshot = rawSnap;
+    } else if (rawSnap && typeof rawSnap === "object") {
+      partiesSnapshot = Array.isArray(rawSnap.parties) ? rawSnap.parties : [];
+      snapshotStats = rawSnap.stats || null;
+    }
+
+    if (partiesSnapshot.length === 0) {
+      const { data: fallbackParties } = await supabaseAdmin
+        .from("partidos_apafa")
+        .select("id, nombre, numero_lista, logo_url, color, candidatos")
+        .eq("eleccion_id", eleccionId)
+        .order("creado_en", { ascending: true });
+      partiesSnapshot = fallbackParties || [];
+    }
+
+    const totalVotes = votes.length;
+    const validVotes = votes.filter(v => v.partido_id !== null).length;
+    const blankVotes = totalVotes - validVotes;
+
+    const results = partiesSnapshot.map((p: any) => {
+      const pVotes = votes.filter(v => v.partido_id === p.id).length;
+      return {
+        ...p,
+        votos: pVotes,
+        porcentaje: totalVotes > 0 ? (pVotes / totalVotes) * 100 : 0
+      };
+    });
+
+    results.sort((a: any, b: any) => b.votos - a.votos);
+
+    if (blankVotes > 0) {
+      results.push({
+        id: "blanco",
+        nombre: "Votos en Blanco",
+        logo_url: null,
+        votos: blankVotes,
+        porcentaje: totalVotes > 0 ? (blankVotes / totalVotes) * 100 : 0,
+        candidatos: []
+      });
+    }
+
+    return {
+      success: true,
+      election: elecData,
+      results,
+      rawVotes: votes,
+      stats: snapshotStats
+    };
+  } catch (err: any) {
+    return { error: err.message || "Error al obtener resultados históricos de APAFA." };
   }
 }
 

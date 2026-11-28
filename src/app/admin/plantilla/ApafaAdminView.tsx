@@ -5,7 +5,7 @@ import {
   Users, Plus, Trash2, Save, FileSpreadsheet, Upload, AlertCircle, 
   CheckCircle2, PlayCircle, StopCircle, RefreshCw, Download, 
   Search, BarChart2, Beaker, Check, X, Loader2, Sparkles,
-  Camera, Image as ImageIcon, Edit, UserPlus
+  Camera, Image as ImageIcon, Edit, UserPlus, Archive
 } from "lucide-react";
 import * as ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
@@ -27,7 +27,8 @@ import {
   getFamilyDetailsAction,
   saveFamilyApoderadosAction,
   deleteApoderadoAction,
-  getAllApoderadosForExportAction
+  getAllApoderadosForExportAction,
+  archiveApafaElectionAction
 } from "@/app/actions/apafa";
 import { parseApafaWorkbook, parseApafaWorkbooks } from "@/lib/apafaExcelParser";
 
@@ -88,6 +89,9 @@ export default function ApafaAdminView({
 
   // Modales
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
+  const [archiveCountdown, setArchiveCountdown] = useState(0);
+  const [isArchiving, setIsArchiving] = useState(false);
   const [isGeneratingMock, setIsGeneratingMock] = useState(false);
 
   // Estados para Modal de Descarga de Padrón por Estudiantes (por Libros / Aulas)
@@ -1791,6 +1795,59 @@ export default function ApafaAdminView({
     }
   };
 
+  useEffect(() => {
+    let timer: NodeJS.Timeout;
+    if (showArchiveConfirm) {
+      setArchiveCountdown(5);
+      timer = setInterval(() => {
+        setArchiveCountdown((prev) => {
+          if (prev <= 1) {
+            clearInterval(timer);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    } else {
+      setArchiveCountdown(0);
+    }
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [showArchiveConfirm]);
+
+  // 11. Archivar elección APAFA (cerrar definitivamente, guardar snapshot en Historial, dejar listas en 0 y vaciar padrón)
+  const handleArchiveElection = async () => {
+    if (!electionId) return;
+    setIsArchiving(true);
+    setMessage(null);
+    try {
+      const res = await archiveApafaElectionAction(electionId);
+      if (res.error) throw new Error(res.error);
+
+      setElectionId(null);
+      setTitulo(`Elecciones APAFA ${new Date().getFullYear()}`);
+      setFechaVotacion("");
+      setParties([]);
+      setActiveElection(null);
+      setProgresoData(null);
+      setPadronData([]);
+      setPadronCount(0);
+      setUploadStats(null);
+      setShowArchiveConfirm(false);
+
+      setMessage({
+        type: "success",
+        text: "¡Elección de APAFA archivada correctamente! Los resultados ya son visibles en 'Historial Electoral', las listas quedaron en 0 y el padrón de padres quedó vacío para el próximo proceso."
+      });
+    } catch (err: any) {
+      setMessage({ type: "error", text: err.message || "Error al archivar la elección de APAFA." });
+      setShowArchiveConfirm(false);
+    } finally {
+      setIsArchiving(false);
+    }
+  };
+
   const isElectionCurrentlyActive = activeElection?.id === electionId && activeElection?.esta_activa;
 
   return (
@@ -1903,6 +1960,17 @@ export default function ApafaAdminView({
                     </>
                   )}
                 </button>
+                {workspace === "oficial" && electionId && (
+                  <button
+                    type="button"
+                    onClick={() => setShowArchiveConfirm(true)}
+                    disabled={loading || isArchiving}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20 transition-all flex items-center gap-1.5"
+                    title="Cerrar elección definitivamente, enviarla al Historial Electoral, dejar listas en 0 y vaciar el padrón"
+                  >
+                    <Archive className="w-4 h-4" /> Archivar
+                  </button>
+                )}
                 <button
                   onClick={handleSavePlantilla}
                   disabled={loading}
@@ -2782,6 +2850,49 @@ export default function ApafaAdminView({
                 {loading ? "Limpiando..." : "Sí, Limpiar Votos"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Confirmación Archivar Elección APAFA */}
+      {showArchiveConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-card text-card-foreground border border-border w-full max-w-md rounded-3xl p-8 shadow-2xl scale-100 animate-in zoom-in-95 duration-200">
+            <div className="flex items-center gap-4 mb-6 text-destructive">
+              <Archive className="w-10 h-10" />
+              <h2 className="text-2xl font-bold">Archivar Elección APAFA</h2>
+            </div>
+            <p className="text-base mb-3 text-foreground font-semibold">
+              ¿Estás seguro de archivar y cerrar por completo esta elección?
+            </p>
+            <p className="text-sm text-muted-foreground mb-8 leading-relaxed">
+              Esta acción guardará los resultados y listas en el <strong>Historial Electoral</strong> para consulta y descarga en PDF, dejará la plantilla de <strong>listas en 0</strong> y <strong>vaciará por completo el padrón de padres de familia</strong> para iniciar un nuevo proceso limpio.
+            </p>
+
+            {archiveCountdown > 0 ? (
+              <div className="w-full py-3 rounded-xl font-bold text-center bg-secondary text-muted-foreground">
+                Espera {archiveCountdown} segundos...
+              </div>
+            ) : (
+              <div className="flex gap-4">
+                <button
+                  type="button"
+                  onClick={() => setShowArchiveConfirm(false)}
+                  disabled={isArchiving}
+                  className="flex-1 py-3 rounded-xl font-semibold border border-border hover:bg-secondary transition-colors disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={handleArchiveElection}
+                  disabled={isArchiving}
+                  className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-bold bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors shadow-lg shadow-destructive/25 disabled:opacity-50"
+                >
+                  {isArchiving ? <Loader2 className="w-5 h-5 animate-spin" /> : "Archivar Ahora"}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

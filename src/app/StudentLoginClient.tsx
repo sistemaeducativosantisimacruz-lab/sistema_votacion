@@ -49,14 +49,19 @@ export default function StudentLoginClient({ initialVotingMode }: StudentLoginCl
     const tableName = mode === "apafa" ? "elecciones_apafa" : "elecciones";
 
     try {
-      // Elección Oficial
-      const { data: official } = await supabase
+      // Elección Oficial (no archivada en el caso de APAFA)
+      let officialQuery = supabase
         .from(tableName)
         .select("*")
         .not("titulo", "ilike", "[PRUEBA]%")
         .order("creado_en", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+        .limit(1);
+
+      if (mode === "apafa") {
+        officialQuery = officialQuery.is("snapshot_historico", null);
+      }
+
+      const { data: official } = await officialQuery.maybeSingle();
 
       if (official) {
         setOfficialElection(official);
