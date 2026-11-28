@@ -2043,7 +2043,7 @@ export default function ApafaAdminView({
           ) : (
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
               {parties.map((party, pIdx) => (
-                <div key={party.id || pIdx} className="bg-card border border-border/80 rounded-2xl p-6 shadow-sm flex flex-col justify-between">
+                <div key={party.id || pIdx} className="bg-card border-2 border-black rounded-2xl p-6 shadow-sm flex flex-col justify-between">
                   <div>
                     {/* Header de la Lista con Logo y Datos */}
                     <div className="flex items-start justify-between gap-4 pb-5 border-b border-border">
