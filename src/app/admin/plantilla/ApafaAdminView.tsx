@@ -299,11 +299,6 @@ export default function ApafaAdminView({
       const isCurrentlyActive = activeElection?.id === electionId;
       const willBeActive = !isCurrentlyActive;
 
-      // Si se activa la oficial, resetear estado de voto en padrón para empezar de cero
-      if (willBeActive && workspace === "oficial") {
-        await resetApafaVotesAction(electionId, true);
-      }
-
       const res = await toggleApafaElectionStatusAction(electionId, willBeActive);
       if (res.error) throw new Error(res.error);
 
@@ -1169,7 +1164,7 @@ export default function ApafaAdminView({
     try {
       setLoading(true);
       // Obtener todos los apoderados sin truncamiento de paginación
-      const res = await getAllApoderadosForExportAction();
+      const res = await getAllApoderadosForExportAction(workspace);
       if (!res.data || res.data.length === 0) {
         setMessage({ type: "error", text: "No hay apoderados registrados para exportar." });
         return;
@@ -1232,7 +1227,7 @@ export default function ApafaAdminView({
   const openStudentExportModal = async () => {
     setShowStudentExportModal(true);
     try {
-      const res = await getAllApoderadosForExportAction();
+      const res = await getAllApoderadosForExportAction(workspace);
       if (res.data && res.data.length > 0) {
         const found = new Set<string>();
         for (const ap of res.data) {
@@ -1280,7 +1275,7 @@ export default function ApafaAdminView({
       setExportingStudents(true);
       setMessage(null);
 
-      const res = await getAllApoderadosForExportAction();
+      const res = await getAllApoderadosForExportAction(workspace);
       if (!res.data || res.data.length === 0) {
         setMessage({ type: "error", text: "No hay registros de apoderados en la base de datos para exportar." });
         return;

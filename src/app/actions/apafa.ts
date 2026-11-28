@@ -56,8 +56,11 @@ function buildVotedLookups(votes: Array<{ familia_id?: string | null }>) {
     const fId = (v.familia_id || "").trim();
     if (!fId) continue;
     votedFamiliaIds.add(fId);
-    const norm = normalizeDni8(fId.replace(/^FAM-/i, ""));
-    if (norm) votedDniTokens.add(norm);
+    const parts = fId.replace(/^FAM-/i, "").split(/[^0-9]+/);
+    for (const part of parts) {
+      const norm = normalizeDni8(part);
+      if (norm && norm.length === 8) votedDniTokens.add(norm);
+    }
   }
 
   return { votedFamiliaIds, votedDniTokens };
@@ -255,16 +258,26 @@ export async function submitVoteApafaAction(eleccionId: string, partidoId: strin
 
     // 4. Marcar a TODOS los apoderados con este familia_id como ya_voto = true
     const detalleVoto = `Votó ${apoderado.parentesco || 'Apoderado'}: ${apoderado.apellidos}, ${apoderado.nombres} (DNI ${apoderado.dni})`;
-    const { error: apoderadoErr } = await supabaseAdmin
-      .from("apoderados")
-      .update({
-        ya_voto: true,
-        voto_emitido_por: detalleVoto
-      })
-      .eq("familia_id", apoderado.familia_id);
+    if (apoderado.familia_id) {
+      const { error: apoderadoErr } = await supabaseAdmin
+        .from("apoderados")
+        .update({
+          ya_voto: true,
+          voto_emitido_por: detalleVoto
+        })
+        .eq("familia_id", apoderado.familia_id);
 
-    if (apoderadoErr) {
-      throw apoderadoErr;
+      if (apoderadoErr) throw apoderadoErr;
+    } else {
+      const { error: apoderadoErr } = await supabaseAdmin
+        .from("apoderados")
+        .update({
+          ya_voto: true,
+          voto_emitido_por: detalleVoto
+        })
+        .eq("id", user.id);
+
+      if (apoderadoErr) throw apoderadoErr;
     }
 
     await clearVoterSession();
@@ -814,6 +827,28 @@ export async function toggleApafaElectionStatusAction(
         .from("elecciones_apafa")
         .update({ esta_activa: false })
         .neq("id", electionId);
+
+      // Si es una elección oficial sin votos propios aún, limpiar posibles marcas ya_voto de un simulacro previo
+      const { data: targetElec } = await supabaseAdmin
+        .from("elecciones_apafa")
+        .select("titulo")
+        .eq("id", electionId)
+        .maybeSingle();
+
+      const isSim = targetElec?.titulo?.startsWith("[PRUEBA]");
+      if (!isSim) {
+        const { count: existingVotesCount } = await supabaseAdmin
+          .from("votos_apafa")
+          .select("id", { count: "exact", head: true })
+          .eq("eleccion_id", electionId);
+
+        if ((existingVotesCount || 0) === 0) {
+          await supabaseAdmin
+            .from("apoderados")
+            .update({ ya_voto: false, voto_emitido_por: null })
+            .neq("id", "00000000-0000-0000-0000-000000000000");
+        }
+      }
     }
 
     const payload: any = { esta_activa: isActive };
@@ -1380,7 +1415,7 @@ export async function getPadronApafaAction(params: {
   }
 }
 
-export async function getAllApoderadosForExportAction() {
+export async function getAllApoderadosForExportAction(workspace: "oficial" | "simulacro" = "oficial") {
   try {
     await ensureSuperAdmin();
 
@@ -1389,14 +1424,34 @@ export async function getAllApoderadosForExportAction() {
       "id, dni, nombres, apellidos, parentesco, familia_id, hijos, nivel, grado, seccion, ya_voto, voto_emitido_por"
     );
 
-    const { data: currentElection } = await supabaseAdmin
+    const isSimulacro = workspace === "simulacro";
+    let elecQuery = supabaseAdmin
       .from("elecciones_apafa")
       .select("id")
-      .is("snapshot_historico", null)
+      .is("snapshot_historico", null);
+
+    if (isSimulacro) {
+      elecQuery = elecQuery.ilike("titulo", "[PRUEBA]%");
+    } else {
+      elecQuery = elecQuery.not("titulo", "ilike", "[PRUEBA]%");
+    }
+
+    let { data: currentElection } = await elecQuery
       .order("esta_activa", { ascending: false })
       .order("creado_en", { ascending: false })
       .limit(1)
       .maybeSingle();
+
+    if (!currentElection && !isSimulacro) {
+      const { data: activeFallback } = await supabaseAdmin
+        .from("elecciones_apafa")
+        .select("id")
+        .eq("esta_activa", true)
+        .is("snapshot_historico", null)
+        .limit(1)
+        .maybeSingle();
+      currentElection = activeFallback;
+    }
 
     if (currentElection?.id && allApoderados.length > 0) {
       const votes = await fetchAllRows(
@@ -1404,7 +1459,7 @@ export async function getAllApoderadosForExportAction() {
         "id, familia_id",
         q => q.eq("eleccion_id", currentElection.id)
       );
-      await reconcileFamiliesWithVotes(allApoderados, votes, false);
+      await reconcileFamiliesWithVotes(allApoderados, votes, true);
     }
 
     return { success: true, data: allApoderados };
