@@ -314,6 +314,7 @@ export default function ApafaAdminView({
           : "Votación de APAFA DETENIDA."
       });
       loadPlantillaData();
+      if (activeTab === "progreso") loadProgreso();
     } catch (err: any) {
       setMessage({ type: "error", text: err.message });
     } finally {
@@ -1731,12 +1732,14 @@ export default function ApafaAdminView({
   const loadProgreso = async () => {
     setProgresoLoading(true);
     try {
-      const res = await getProgresoApafaDataAction();
-      if (res?.success) {
+      const res = await getProgresoApafaDataAction(workspace);
+      if (res?.error) {
+        setProgresoData(null);
+        setMessage({ type: "error", text: res.error });
+      } else if (res?.success) {
         setProgresoData(res);
       } else {
         setProgresoData(null);
-        if (res?.message) setMessage({ type: "error", text: res.message });
       }
     } catch (err: any) {
       console.error(err);
@@ -1926,7 +1929,7 @@ export default function ApafaAdminView({
           </button>
         </div>
 
-        {activeTab === "plantilla" && (
+        {(activeTab === "plantilla" || activeTab === "progreso") && (
           <div className="flex items-center gap-2">
             <div className="flex gap-1 p-1 bg-secondary/60 rounded-xl border border-border">
               <button
@@ -1943,7 +1946,7 @@ export default function ApafaAdminView({
               </button>
             </div>
 
-            {isSuperAdmin && (
+            {activeTab === "plantilla" && isSuperAdmin && (
               <>
                 <button
                   onClick={handleToggleElection}
@@ -2747,10 +2750,27 @@ export default function ApafaAdminView({
       {/* ========================================================= */}
       {activeTab === "progreso" && (
         <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-xl font-bold">Progreso Electoral de APAFA</h3>
-              <p className="text-sm text-muted-foreground">Resultados y participación familiar en tiempo real.</p>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h3 className="text-xl font-bold">Progreso Electoral de APAFA</h3>
+                {progresoData?.election && (
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold border ${
+                      progresoData.election.esta_activa
+                        ? "bg-emerald-100 text-emerald-900 border-emerald-400"
+                        : "bg-slate-200 text-slate-900 border-slate-400"
+                    }`}
+                  >
+                    {progresoData.election.esta_activa ? "Votación Activa" : "Votación Detenida / Sin Archivar"}
+                  </span>
+                )}
+              </div>
+              <p className="text-sm text-muted-foreground">
+                {progresoData?.election
+                  ? `Proceso: ${progresoData.election.titulo} — visible hasta que sea archivado.`
+                  : "Resultados y participación familiar en tiempo real."}
+              </p>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -2776,8 +2796,8 @@ export default function ApafaAdminView({
           {!progresoData?.election ? (
             <div className="p-12 text-center border border-border rounded-2xl bg-card">
               <AlertCircle className="w-10 h-10 text-muted-foreground/60 mx-auto mb-2" />
-              <p className="font-semibold text-foreground">No hay elecciones de APAFA activas en este momento.</p>
-              <p className="text-xs text-muted-foreground mt-1">Inicia una elección en la pestaña "Plantilla" para ver el avance en vivo.</p>
+              <p className="font-semibold text-foreground">No hay procesos de votación de APAFA vigentes ni pendientes de archivar.</p>
+              <p className="text-xs text-muted-foreground mt-1">Crea o inicia una elección en la pestaña "Plantilla de Listas APAFA" para visualizar su progreso aquí hasta que sea archivada.</p>
             </div>
           ) : (
             <>

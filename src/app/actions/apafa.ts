@@ -1225,7 +1225,9 @@ export async function uploadPadronApafaAction(apoderadosList: any[]) {
       const { data: activeElection } = await supabaseAdmin
         .from("elecciones_apafa")
         .select("id")
-        .eq("esta_activa", true)
+        .is("snapshot_historico", null)
+        .order("esta_activa", { ascending: false })
+        .order("creado_en", { ascending: false })
         .limit(1)
         .maybeSingle();
 
@@ -1387,18 +1389,20 @@ export async function getAllApoderadosForExportAction() {
       "id, dni, nombres, apellidos, parentesco, familia_id, hijos, nivel, grado, seccion, ya_voto, voto_emitido_por"
     );
 
-    const { data: activeElection } = await supabaseAdmin
+    const { data: currentElection } = await supabaseAdmin
       .from("elecciones_apafa")
       .select("id")
-      .eq("esta_activa", true)
+      .is("snapshot_historico", null)
+      .order("esta_activa", { ascending: false })
+      .order("creado_en", { ascending: false })
       .limit(1)
       .maybeSingle();
 
-    if (activeElection?.id && allApoderados.length > 0) {
+    if (currentElection?.id && allApoderados.length > 0) {
       const votes = await fetchAllRows(
         "votos_apafa",
         "id, familia_id",
-        q => q.eq("eleccion_id", activeElection.id)
+        q => q.eq("eleccion_id", currentElection.id)
       );
       await reconcileFamiliesWithVotes(allApoderados, votes, false);
     }
@@ -1606,27 +1610,54 @@ export async function deleteApoderadoAction(apoderadoId: string) {
   }
 }
 
-export async function getProgresoApafaDataAction() {
+export async function getProgresoApafaDataAction(workspace: "oficial" | "simulacro" = "oficial") {
   try {
-    // 1. Obtener elección APAFA activa
-    const { data: election, error: elecErr } = await supabaseAdmin
+    const isSimulacro = workspace === "simulacro";
+
+    // 1. Buscar la elección vigente (activa o pausada) que aún NO haya sido archivada
+    let elecQuery = supabaseAdmin
       .from("elecciones_apafa")
       .select("*")
-      .eq("esta_activa", true)
+      .is("snapshot_historico", null);
+
+    if (isSimulacro) {
+      elecQuery = elecQuery.ilike("titulo", "[PRUEBA]%");
+    } else {
+      elecQuery = elecQuery.not("titulo", "ilike", "[PRUEBA]%");
+    }
+
+    let { data: election, error: elecErr } = await elecQuery
+      .order("esta_activa", { ascending: false })
+      .order("creado_en", { ascending: false })
       .limit(1)
       .maybeSingle();
 
     if (elecErr && !elecErr.message.includes("does not exist")) throw elecErr;
 
+    // Si está en vista oficial y hay un simulacro actualmente activo, mostrar el simulacro en curso
+    if (!election && !isSimulacro) {
+      const { data: activeSimulacro, error: simErr } = await supabaseAdmin
+        .from("elecciones_apafa")
+        .select("*")
+        .eq("esta_activa", true)
+        .is("snapshot_historico", null)
+        .limit(1)
+        .maybeSingle();
+
+      if (simErr && !simErr.message.includes("does not exist")) throw simErr;
+      if (activeSimulacro) election = activeSimulacro;
+    }
+
     if (!election) {
-      return { success: false, message: "No hay ninguna elección de APAFA activa actualmente." };
+      return { success: false, message: "No hay ningún proceso de votación de APAFA pendiente ni en curso." };
     }
 
     // 2. Obtener partidos de APAFA
     const { data: parties } = await supabaseAdmin
       .from("partidos_apafa")
       .select("id, nombre, numero_lista, logo_url, color")
-      .eq("eleccion_id", election.id);
+      .eq("eleccion_id", election.id)
+      .order("creado_en", { ascending: true });
 
     // 3. Obtener TODOS los votos emitidos (con paginación)
     const votes = await fetchAllRows(
