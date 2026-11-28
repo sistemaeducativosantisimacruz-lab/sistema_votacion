@@ -1998,24 +1998,24 @@ export default function ApafaAdminView({
       {activeTab === "plantilla" && (
         <div className="space-y-6">
           {/* Card Configuración de la Elección */}
-          <div className="bg-card border border-border p-6 rounded-2xl shadow-sm flex flex-col md:flex-row gap-6">
-            <div className="flex-1 space-y-2">
-              <label className="text-sm font-bold text-foreground">Título de la Elección APAFA</label>
+          <div className="bg-white border-2 border-black p-6 rounded-2xl shadow-sm flex flex-col md:flex-row gap-6">
+            <div className="flex-1 space-y-2 rounded-xl border-2 border-slate-400 bg-slate-50/80 p-3">
+              <label className="text-sm font-extrabold text-slate-950">Título de la Elección APAFA</label>
               <input
                 type="text"
                 value={titulo}
                 onChange={(e) => setTitulo(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-border bg-background focus:ring-2 focus:ring-amber-500 outline-none text-base font-semibold"
+                className="w-full px-4 py-2.5 rounded-xl border-2 border-slate-700 bg-white focus:border-indigo-700 outline-none text-base font-bold text-slate-950"
                 placeholder="Ej. Elecciones Consejo Directivo APAFA 2026"
               />
             </div>
-            <div className="w-full md:w-64 space-y-2">
-              <label className="text-sm font-bold text-foreground">Fecha Programada</label>
+            <div className="w-full md:w-64 space-y-2 rounded-xl border-2 border-slate-400 bg-slate-50/80 p-3">
+              <label className="text-sm font-extrabold text-slate-950">Fecha Programada</label>
               <input
                 type="date"
                 value={fechaVotacion}
                 onChange={(e) => setFechaVotacion(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-border bg-background focus:ring-2 focus:ring-amber-500 outline-none text-sm"
+                className="w-full px-4 py-2.5 rounded-xl border-2 border-slate-700 bg-white focus:border-indigo-700 outline-none text-sm font-bold text-slate-950"
               />
             </div>
           </div>
@@ -2024,11 +2024,11 @@ export default function ApafaAdminView({
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-xl font-bold">Listas Postulantes a APAFA</h3>
-              <p className="text-sm text-muted-foreground">Configura los candidatos que integrarán cada lista del Consejo Directivo.</p>
+              <p className="text-sm text-slate-700 font-medium">Configura los candidatos que integrarán cada lista del Consejo Directivo.</p>
             </div>
             <button
               onClick={handleAddParty}
-              className="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 shadow-sm transition-all"
+              className="bg-indigo-700 hover:bg-indigo-800 text-white border-2 border-indigo-950 px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 shadow-sm transition-all cursor-pointer"
             >
               <Plus className="w-4 h-4" /> Agregar Lista
             </button>
@@ -2051,7 +2051,7 @@ export default function ApafaAdminView({
                   {/* Franja Superior Oscura de Identificación de Lista */}
                   <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-3 border-b-2 border-black">
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="shrink-0 px-3 py-1 rounded-lg bg-amber-500 text-slate-950 font-black text-xs uppercase tracking-wider shadow-sm">
+                      <span className="shrink-0 px-3 py-1 rounded-lg bg-indigo-600 text-white border border-indigo-400 font-black text-xs uppercase tracking-wider shadow-sm">
                         Lista {party.numero_lista || pIdx + 1}
                       </span>
                       <h4 className="font-extrabold text-sm sm:text-base text-white truncate">
@@ -2060,14 +2060,14 @@ export default function ApafaAdminView({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-bold text-amber-300">
+                      <span className="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-500 text-[11px] font-bold text-white">
                         {assignedCount}/{totalRolesCount} cargos
                       </span>
                       <button
                         type="button"
                         onClick={() => handleSavePartyDirect(pIdx)}
                         disabled={savingPartyIdx === pIdx}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border border-emerald-400 ${
                           savedPartyIdx === pIdx
                             ? "bg-emerald-500 text-white shadow-sm scale-105"
                             : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm"
@@ -2098,13 +2098,13 @@ export default function ApafaAdminView({
                     <div className="flex items-start justify-between gap-4 pb-5 border-b-2 border-slate-200">
                       <div className="flex gap-4 flex-1 flex-wrap sm:flex-nowrap">
                         {/* Logo Preview & File Upload Box */}
-                        <div className="w-24 h-24 bg-slate-50 rounded-xl border-2 border-dashed border-slate-400 flex flex-col items-center justify-center text-slate-600 overflow-hidden shrink-0 relative group/img shadow-inner">
+                        <div className="w-24 h-24 bg-slate-50 rounded-xl border-2 border-slate-800 flex flex-col items-center justify-center text-slate-700 overflow-hidden shrink-0 relative group/img shadow-sm">
                           {party.logo_url ? (
                             <img src={party.logo_url} alt="Logo" className="w-full h-full object-cover" />
                           ) : (
                             <>
-                              <ImageIcon className="w-7 h-7 mb-1 text-slate-500" />
-                              <span className="text-[10px] font-bold text-slate-500 uppercase">Sin Logo</span>
+                              <ImageIcon className="w-7 h-7 mb-1 text-slate-600" />
+                              <span className="text-[10px] font-extrabold text-slate-700 uppercase">Sin Logo</span>
                             </>
                           )}
                           <label className="absolute inset-0 bg-black/70 hidden group-hover/img:flex flex-col items-center justify-center cursor-pointer transition-all text-white text-[11px] font-bold">
@@ -2127,39 +2127,39 @@ export default function ApafaAdminView({
                         {/* Campos de Nombre, Número y Opciones de Logo */}
                         <div className="flex-1 space-y-3 min-w-[200px]">
                           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                            <div className="sm:col-span-1 space-y-1">
-                              <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-800 block">N° Lista</label>
+                            <div className="sm:col-span-1 space-y-1.5 rounded-xl border-2 border-slate-400 bg-slate-50/80 p-2.5">
+                              <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900 block">N° Lista</label>
                               <input
                                 type="text"
                                 value={party.numero_lista || ""}
                                 onChange={(e) => handleUpdateParty(pIdx, "numero_lista", e.target.value)}
                                 placeholder="1"
-                                className="w-full px-3 py-1.5 text-sm font-black text-slate-900 rounded-lg border-2 border-slate-300 bg-white focus:border-slate-900 outline-none text-center"
+                                className="w-full px-3 py-1.5 text-sm font-black text-slate-950 rounded-lg border-2 border-slate-700 bg-white focus:border-indigo-700 outline-none text-center"
                               />
                             </div>
-                            <div className="sm:col-span-3 space-y-1">
-                              <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-800 block">Nombre de la Lista / Partido</label>
+                            <div className="sm:col-span-3 space-y-1.5 rounded-xl border-2 border-slate-400 bg-slate-50/80 p-2.5">
+                              <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900 block">Nombre de la Lista / Partido</label>
                               <input
                                 type="text"
                                 value={party.nombre || ""}
                                 onChange={(e) => handleUpdateParty(pIdx, "nombre", e.target.value)}
                                 placeholder="Ej. Integración Familiar 2026"
-                                className="w-full px-3 py-1.5 text-sm font-extrabold text-slate-900 rounded-lg border-2 border-slate-300 bg-white focus:border-slate-900 outline-none"
+                                className="w-full px-3 py-1.5 text-sm font-extrabold text-slate-950 rounded-lg border-2 border-slate-700 bg-white focus:border-indigo-700 outline-none"
                               />
                             </div>
                           </div>
 
                           {/* Controles de Logo: Subir archivo, Quitar Logo y URL opcional */}
-                          <div className="space-y-1.5">
+                          <div className="space-y-1.5 rounded-xl border-2 border-slate-400 bg-slate-50/80 p-2.5">
                             <div className="flex justify-between items-center">
-                              <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-800">
+                              <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900">
                                 Logo de la Lista
                               </label>
                               {party.logo_url && (
-                                <button 
+                                <button
                                   type="button"
                                   onClick={() => handleUpdateParty(pIdx, "logo_url", "")}
-                                  className="text-red-600 hover:underline text-[11px] font-bold cursor-pointer"
+                                  className="text-red-700 hover:underline text-[11px] font-extrabold cursor-pointer"
                                 >
                                   Quitar Logo
                                 </button>
@@ -2167,8 +2167,8 @@ export default function ApafaAdminView({
                             </div>
 
                             <div className="flex items-center gap-2">
-                              <label className="flex-1 flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-bold rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 hover:border-amber-600 hover:bg-amber-50 cursor-pointer transition-colors text-slate-900">
-                                <Upload className="w-3.5 h-3.5 text-amber-700" />
+                              <label className="flex-1 flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-extrabold rounded-lg border-2 border-slate-700 bg-white hover:border-indigo-700 hover:bg-indigo-50 cursor-pointer transition-colors text-slate-950">
+                                <Upload className="w-3.5 h-3.5 text-indigo-700" />
                                 {party.logo_url ? "Cambiar Imagen" : "Subir Logo"}
                                 <input 
                                   type="file" 
@@ -2193,7 +2193,7 @@ export default function ApafaAdminView({
                                     }
                                   }}
                                   placeholder="o pegar URL..."
-                                  className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:border-slate-900 outline-none font-mono text-slate-700 font-medium"
+                                  className="w-full px-3 py-1.5 text-xs rounded-lg border-2 border-slate-700 bg-white focus:border-indigo-700 outline-none font-mono text-slate-900 font-semibold"
                                 />
                               </div>
                             </div>
@@ -2204,11 +2204,11 @@ export default function ApafaAdminView({
 
                     {/* Candidatos Directivos de APAFA (Presidente, Vicepresidente, Tesorero(a), Secretario(a), Vocal 1, Vocal 2, Vocal 3) */}
                     <div className="mt-5 space-y-3">
-                      <div className="flex items-center justify-between flex-wrap gap-2">
-                        <label className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
-                          <Users className="w-4 h-4 text-amber-700" /> Integrantes del Consejo Directivo (7 Cargos)
+                      <div className="rounded-xl border-2 border-slate-400 bg-slate-100 px-3.5 py-2 flex items-center justify-between flex-wrap gap-2">
+                        <label className="text-xs font-black uppercase tracking-wider text-slate-950 flex items-center gap-1.5">
+                          <Users className="w-4 h-4 text-indigo-700" /> Integrantes del Consejo Directivo (7 Cargos)
                         </label>
-                        <span className="text-[11px] text-slate-600 font-semibold">Búsqueda directa por DNI o Nombres</span>
+                        <span className="text-[11px] text-slate-800 font-bold">Búsqueda directa por DNI o Nombres</span>
                       </div>
 
                       <div className="space-y-2.5">
@@ -2225,27 +2225,27 @@ export default function ApafaAdminView({
                           return (
                             <div
                               key={cIdx}
-                              className={`rounded-xl border p-3 space-y-2 transition-all ${
+                              className={`rounded-xl border-2 p-3 space-y-2 transition-all ${
                                 isAssigned
-                                  ? "border-amber-400 bg-amber-50/50 shadow-xs"
-                                  : "border-slate-300 bg-slate-50/80 hover:border-slate-400"
+                                  ? "border-slate-800 bg-white shadow-xs"
+                                  : "border-slate-500 bg-slate-50 hover:border-slate-800"
                               }`}
                             >
                               {isManualOpen ? (
                                 <div className="rounded-xl border-2 border-slate-900 bg-white p-4 space-y-4 shadow-sm animate-in fade-in">
-                                  <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+                                  <div className="flex items-center justify-between border-b-2 border-slate-300 pb-2.5">
                                     <div className="flex items-center gap-2.5">
-                                      <span className="shrink-0 px-3 py-1 rounded-lg text-xs font-black uppercase tracking-wider bg-slate-900 text-white shadow-sm">
+                                      <span className="shrink-0 px-3 py-1 rounded-lg text-xs font-black uppercase tracking-wider bg-indigo-700 text-white border-2 border-indigo-950 shadow-sm">
                                         {cand.cargo}
                                       </span>
-                                      <span className="text-xs font-extrabold text-slate-900">
+                                      <span className="text-xs font-extrabold text-slate-950">
                                         Ingreso Manual de Datos
                                       </span>
                                     </div>
                                     <button
                                       type="button"
                                       onClick={() => setManualCandidateForm(prev => { const copy = { ...prev }; delete copy[searchKey]; return copy; })}
-                                      className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-200 transition-colors cursor-pointer"
+                                      className="p-1 rounded-lg text-slate-700 hover:text-slate-950 hover:bg-slate-200 border border-slate-300 transition-colors cursor-pointer"
                                       title="Cancelar ingreso manual"
                                     >
                                       <X className="w-4 h-4" />
@@ -2253,8 +2253,8 @@ export default function ApafaAdminView({
                                   </div>
 
                                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                                    <div>
-                                      <label className="text-xs font-extrabold text-slate-900 block mb-1.5">
+                                    <div className="rounded-xl border-2 border-slate-300 bg-slate-50 p-2.5">
+                                      <label className="text-xs font-extrabold text-slate-950 block mb-1.5">
                                         Apellidos y Nombres <span className="text-red-600">*</span>
                                       </label>
                                       <input
@@ -2265,13 +2265,13 @@ export default function ApafaAdminView({
                                           ...prev,
                                           [searchKey]: { ...prev[searchKey], nombres: e.target.value }
                                         }))}
-                                        className="w-full px-3.5 py-2.5 text-xs font-bold rounded-xl border-2 border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-slate-900 outline-none shadow-sm"
+                                        className="w-full px-3.5 py-2 text-xs font-bold rounded-lg border-2 border-slate-700 bg-white text-slate-950 placeholder:text-slate-500 focus:border-indigo-700 outline-none shadow-xs"
                                         autoFocus
                                       />
                                     </div>
 
-                                    <div>
-                                      <label className="text-xs font-extrabold text-slate-900 block mb-1.5">
+                                    <div className="rounded-xl border-2 border-slate-300 bg-slate-50 p-2.5">
+                                      <label className="text-xs font-extrabold text-slate-950 block mb-1.5">
                                         DNI (8 dígitos)
                                       </label>
                                       <input
@@ -2283,20 +2283,20 @@ export default function ApafaAdminView({
                                           ...prev,
                                           [searchKey]: { ...prev[searchKey], dni: e.target.value.replace(/\D/g, '').slice(0, 8) }
                                         }))}
-                                        className="w-full px-3.5 py-2.5 text-xs font-bold rounded-xl border-2 border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-slate-900 outline-none font-mono shadow-sm"
+                                        className="w-full px-3.5 py-2 text-xs font-bold rounded-lg border-2 border-slate-700 bg-white text-slate-950 placeholder:text-slate-500 focus:border-indigo-700 outline-none font-mono shadow-xs"
                                       />
                                     </div>
                                   </div>
 
-                                  <div className="flex items-center justify-between pt-2 flex-wrap gap-2 border-t border-slate-200">
-                                    <span className="text-xs font-semibold text-slate-700">
+                                  <div className="flex items-center justify-between pt-2 flex-wrap gap-2 border-t-2 border-slate-200">
+                                    <span className="text-xs font-semibold text-slate-800">
                                       * Se guardará en la base de datos para habilitar su voto como apoderado.
                                     </span>
                                     <div className="flex gap-2">
                                       <button
                                         type="button"
                                         onClick={() => setManualCandidateForm(prev => { const copy = { ...prev }; delete copy[searchKey]; return copy; })}
-                                        className="px-4 py-2 rounded-xl text-xs font-bold text-slate-800 hover:bg-slate-200 border border-slate-300 transition-colors cursor-pointer"
+                                        className="px-4 py-2 rounded-xl text-xs font-bold text-slate-900 bg-white hover:bg-slate-200 border-2 border-slate-400 transition-colors cursor-pointer"
                                       >
                                         Cancelar
                                       </button>
@@ -2304,7 +2304,7 @@ export default function ApafaAdminView({
                                         type="button"
                                         disabled={!manualForm.nombres.trim() || savingManualCandidateKey === searchKey}
                                         onClick={() => handleConfirmManualCandidate(pIdx, cIdx, cand.cargo)}
-                                        className="px-5 py-2 rounded-xl text-xs font-black bg-slate-900 hover:bg-slate-800 text-white shadow-sm transition-all disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                                        className="px-5 py-2 rounded-xl text-xs font-black bg-indigo-700 hover:bg-indigo-800 text-white border-2 border-indigo-950 shadow-sm transition-all disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
                                       >
                                         {savingManualCandidateKey === searchKey ? (
                                           <>
@@ -2321,22 +2321,22 @@ export default function ApafaAdminView({
                                 </div>
                               ) : isAssigned ? (
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                  <div className="flex items-center gap-3 min-w-0">
-                                    <span className="shrink-0 min-w-[138px] text-center px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wide bg-amber-600 text-white border border-amber-700 shadow-xs">
+                                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                                    <span className="shrink-0 min-w-[142px] text-center px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wide bg-indigo-700 text-white border-2 border-indigo-950 shadow-xs">
                                       {cand.cargo}
                                     </span>
-                                    <div className="min-w-0">
+                                    <div className="min-w-0 flex-1 rounded-lg border-2 border-slate-300 bg-slate-50 px-3 py-1.5">
                                       <p className="text-sm font-extrabold text-slate-950 truncate">
                                         {cand.nombre}
                                       </p>
                                       <div className="flex items-center gap-2 mt-1 flex-wrap">
                                         {cand.dni && (
-                                          <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-md bg-slate-900 text-white">
+                                          <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-md bg-slate-900 text-white border border-black">
                                             DNI: {cand.dni}
                                           </span>
                                         )}
                                         {cand.parentesco && (
-                                          <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded-md bg-slate-200 text-slate-800">
+                                          <span className="text-[11px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-white text-slate-900 border border-slate-400">
                                             {cand.parentesco}
                                           </span>
                                         )}
@@ -2357,7 +2357,7 @@ export default function ApafaAdminView({
                                     <button
                                       type="button"
                                       onClick={() => handleRemoveCandidate(pIdx, cIdx)}
-                                      className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-red-700 bg-white hover:bg-red-50 border border-red-300 hover:border-red-500 transition-colors flex items-center gap-1 cursor-pointer"
+                                      className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-red-700 bg-white hover:bg-red-50 border-2 border-red-400 hover:border-red-600 transition-colors flex items-center gap-1 cursor-pointer"
                                       title="Quitar este candidato"
                                     >
                                       <X className="w-3.5 h-3.5" /> Quitar
@@ -2368,13 +2368,13 @@ export default function ApafaAdminView({
                                 <div className="space-y-2">
                                   {/* Input de Búsqueda */}
                                   <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                                    <span className="shrink-0 min-w-[138px] px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wide bg-slate-900 text-white border border-slate-950 text-center shadow-xs">
+                                    <span className="shrink-0 min-w-[142px] px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wide bg-slate-800 text-white border-2 border-slate-950 text-center shadow-xs">
                                       {cand.cargo}
                                     </span>
 
                                     <div className="flex items-center gap-2 flex-1">
                                       <div className="relative flex-1">
-                                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+                                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-700 pointer-events-none" />
                                         <input
                                           type="text"
                                           placeholder={`Buscar ${cand.cargo} por DNI o Nombres...`}
@@ -2386,10 +2386,10 @@ export default function ApafaAdminView({
                                               handleCandidateSearch(pIdx, cIdx, currentQuery);
                                             }
                                           }}
-                                          className="w-full pl-9 pr-8 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white focus:border-slate-900 outline-none text-slate-900 placeholder:text-slate-500"
+                                          className="w-full pl-9 pr-8 py-1.5 text-xs font-bold rounded-lg border-2 border-slate-700 bg-white focus:border-indigo-700 outline-none text-slate-950 placeholder:text-slate-600"
                                         />
                                         {isSearching ? (
-                                          <Loader2 className="w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-amber-600 animate-spin" />
+                                          <Loader2 className="w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-indigo-700 animate-spin" />
                                         ) : currentQuery ? (
                                           <button
                                             type="button"
@@ -2397,7 +2397,7 @@ export default function ApafaAdminView({
                                               setSearchQueryMap(prev => ({ ...prev, [searchKey]: "" }));
                                               setSearchResultsMap(prev => ({ ...prev, [searchKey]: [] }));
                                             }}
-                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900"
+                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-600 hover:text-slate-950"
                                           >
                                             <X className="w-3.5 h-3.5" />
                                           </button>
@@ -2417,41 +2417,41 @@ export default function ApafaAdminView({
 
                                   {/* Panel de Resultados IN-FLOW (Empuja hacia abajo, NO se sobrepone jamás) */}
                                   {hasSearchActive && (
-                                    <div className="mt-2 rounded-xl border-2 border-amber-500 bg-amber-50/70 p-2.5 space-y-2 animate-in fade-in">
+                                    <div className="mt-2 rounded-xl border-2 border-indigo-700 bg-indigo-50/50 p-2.5 space-y-2 animate-in fade-in">
                                       <div className="flex items-center justify-between px-1">
-                                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                                          <Users className="w-3.5 h-3.5 text-amber-700" /> Resultados del Padrón ({results.length})
+                                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
+                                          <Users className="w-3.5 h-3.5 text-indigo-700" /> Resultados del Padrón ({results.length})
                                         </span>
                                         <button
                                           type="button"
                                           onClick={() => setActiveSearchKey(null)}
-                                          className="text-[11px] text-slate-700 hover:text-slate-950 font-bold cursor-pointer"
+                                          className="text-[11px] text-slate-800 hover:text-slate-950 font-bold cursor-pointer"
                                         >
                                           Cerrar
                                         </button>
                                       </div>
 
                                       {isSearching ? (
-                                        <div className="py-4 text-center text-xs text-slate-700 font-semibold flex items-center justify-center gap-2">
-                                          <Loader2 className="w-4 h-4 animate-spin text-amber-700" /> Buscando apoderados en el padrón...
+                                        <div className="py-4 text-center text-xs text-slate-800 font-semibold flex items-center justify-center gap-2">
+                                          <Loader2 className="w-4 h-4 animate-spin text-indigo-700" /> Buscando apoderados en el padrón...
                                         </div>
                                       ) : results.length > 0 ? (
                                         <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
                                           {results.map((ap: any) => (
                                             <div
                                               key={ap.id}
-                                              className="p-2.5 rounded-lg border border-slate-300 bg-white hover:border-amber-600 transition-all flex items-center justify-between gap-3"
+                                              className="p-2.5 rounded-lg border-2 border-slate-400 bg-white hover:border-indigo-700 transition-all flex items-center justify-between gap-3"
                                             >
                                               <div className="min-w-0">
                                                 <p className="font-extrabold text-xs text-slate-950 truncate">
                                                   {ap.apellidos}, {ap.nombres}
                                                 </p>
-                                                <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-700 flex-wrap font-medium">
-                                                  <span className="font-mono font-bold text-slate-950 bg-amber-200/70 px-1.5 py-0.5 rounded border border-amber-400">
+                                                <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-800 flex-wrap font-medium">
+                                                  <span className="font-mono font-bold text-indigo-950 bg-indigo-100 px-1.5 py-0.5 rounded border border-indigo-400">
                                                     DNI: {ap.dni}
                                                   </span>
                                                   {ap.parentesco && (
-                                                    <span className="bg-slate-200 text-slate-800 px-1.5 py-0.5 rounded font-bold">
+                                                    <span className="bg-slate-100 text-slate-900 border border-slate-300 px-1.5 py-0.5 rounded font-bold">
                                                       {ap.parentesco}
                                                     </span>
                                                   )}
@@ -2471,7 +2471,7 @@ export default function ApafaAdminView({
                                               <button
                                                 type="button"
                                                 onClick={() => handleSelectCandidate(pIdx, cIdx, ap)}
-                                                className="shrink-0 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-sm transition-colors flex items-center gap-1 cursor-pointer"
+                                                className="shrink-0 bg-indigo-700 hover:bg-indigo-800 text-white border-2 border-indigo-950 font-bold text-xs px-3 py-1.5 rounded-lg shadow-sm transition-colors flex items-center gap-1 cursor-pointer"
                                               >
                                                 <Check className="w-3.5 h-3.5" /> Asignar
                                               </button>
@@ -2479,7 +2479,7 @@ export default function ApafaAdminView({
                                           ))}
                                         </div>
                                       ) : (
-                                        <div className="py-3 px-2 text-center text-xs text-slate-700 font-semibold">
+                                        <div className="py-3 px-2 text-center text-xs text-slate-800 font-semibold border border-slate-300 rounded-lg bg-white">
                                           No se encontraron apoderados que coincidan con "{currentQuery}".
                                         </div>
                                       )}
@@ -2488,10 +2488,10 @@ export default function ApafaAdminView({
                                       <button
                                         type="button"
                                         onClick={() => handleOpenManualEntry(pIdx, cIdx, currentQuery)}
-                                        className="w-full text-left p-3 rounded-xl bg-white hover:bg-slate-100 border-2 border-dashed border-slate-500 text-slate-900 font-bold flex items-center justify-between gap-2 transition-all cursor-pointer shadow-sm"
+                                        className="w-full text-left p-3 rounded-xl bg-white hover:bg-slate-100 border-2 border-dashed border-slate-700 text-slate-950 font-bold flex items-center justify-between gap-2 transition-all cursor-pointer shadow-sm"
                                       >
-                                        <span className="flex items-center gap-2 truncate text-slate-900 text-xs">
-                                          <Plus className="w-4 h-4 text-slate-900 shrink-0 stroke-[2.5]" />
+                                        <span className="flex items-center gap-2 truncate text-slate-950 text-xs">
+                                          <Plus className="w-4 h-4 text-slate-950 shrink-0 stroke-[2.5]" />
                                           {currentQuery.trim() ? (
                                             <span>Asignar <strong className="text-black underline font-extrabold">"{currentQuery}"</strong> como {cand.cargo} (manual)</span>
                                           ) : (
