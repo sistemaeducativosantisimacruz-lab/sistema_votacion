@@ -296,10 +296,11 @@ export default function VotacionPage() {
 
                   {/* Si es APAFA y tiene candidatos directivos */}
                   {Array.isArray(party.candidatos) && party.candidatos.filter((c: any) => c && c.nombre).length > 0 && (
-                    <div className="w-full mt-3 pt-3 border-t border-border/50 text-left text-xs text-muted-foreground space-y-1">
+                    <div className="w-full mt-3 pt-3 border-t border-slate-200 text-left text-xs space-y-1.5">
                       {party.candidatos.filter((c: any) => c && c.nombre).slice(0, 7).map((c: any, idx: number) => (
-                        <div key={idx} className="truncate">
-                          <span className="font-semibold text-foreground">{c.cargo || 'Directivo'}:</span> {c.nombre}
+                        <div key={idx} className="truncate text-slate-700">
+                          <span className="font-extrabold text-slate-950 uppercase">{c.cargo || 'Directivo'}:</span>{' '}
+                          <span className="font-semibold text-slate-800">{c.nombre}</span>
                         </div>
                       ))}
                     </div>
