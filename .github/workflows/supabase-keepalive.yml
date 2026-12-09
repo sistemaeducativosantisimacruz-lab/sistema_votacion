@@ -2,8 +2,8 @@ name: Keep Supabase Alive
 
 on:
   schedule:
-    # Se ejecuta a las 08:00 UTC cada 4 días para evitar que Supabase pause el proyecto por inactividad
-    - cron: "0 8 */4 * *"
+    # Se ejecuta dos veces al día (08:00 y 20:00 UTC) para garantizar actividad diaria suficiente en Postgres
+    - cron: "0 8,20 * * *"
   workflow_dispatch:
 
 jobs:
@@ -20,19 +20,47 @@ jobs:
             exit 1
           fi
 
-      - name: Ejecutar consulta ligera en Supabase REST API
+      - name: Ejecutar lecturas y escritura heartbeat en Supabase Postgres
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          STATUS=$(curl -sS -o response.json -w "%{http_code}" \
-            "${SUPABASE_URL%/}/rest/v1/configuracion_sistema?select=clave,actualizado_en&limit=1" \
+          BASE_URL="${SUPABASE_URL%/}/rest/v1"
+          NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+          check_get() {
+            local path="$1"
+            local status
+            status=$(curl -sS -o response.json -w "%{http_code}" \
+              "${BASE_URL}/${path}" \
+              -H "apikey: ${SUPABASE_KEY}" \
+              -H "Authorization: Bearer ${SUPABASE_KEY}")
+            echo "GET ${path} -> HTTP ${status}"
+            if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+              cat response.json
+              echo "::error::La consulta GET ${path} falló con código HTTP ${status}"
+              exit 1
+            fi
+          }
+
+          # 1. Escritura real (UPSERT heartbeat sin afectar modo_votacion)
+          WRITE_STATUS=$(curl -sS -o write_response.json -w "%{http_code}" \
+            -X POST "${BASE_URL}/configuracion_sistema?on_conflict=clave" \
             -H "apikey: ${SUPABASE_KEY}" \
-            -H "Authorization: Bearer ${SUPABASE_KEY}")
-          echo "HTTP Status: $STATUS"
-          cat response.json
+            -H "Authorization: Bearer ${SUPABASE_KEY}" \
+            -H "Content-Type: application/json" \
+            -H "Prefer: resolution=merge-duplicates,return=representation" \
+            -d "{\"clave\":\"keepalive_ping\",\"valor\":\"${NOW}\",\"actualizado_en\":\"${NOW}\"}")
+          echo "UPSERT configuracion_sistema (keepalive_ping) -> HTTP ${WRITE_STATUS}"
+          cat write_response.json
           echo ""
-          if [ "$STATUS" -lt 200 ] || [ "$STATUS" -ge 300 ]; then
-            echo "::error::La consulta a Supabase falló con código HTTP $STATUS"
+          if [ "$WRITE_STATUS" -lt 200 ] || [ "$WRITE_STATUS" -ge 300 ]; then
+            echo "::error::La escritura heartbeat en Supabase falló con código HTTP ${WRITE_STATUS}"
             exit 1
           fi
+
+          # 2. Lecturas reales sobre tablas del sistema
+          check_get "configuracion_sistema?select=clave,actualizado_en&limit=2"
+          check_get "elecciones?select=id,titulo&limit=1"
+          check_get "elecciones_apafa?select=id,titulo&limit=1"
+          check_get "partidos?select=id,nombre&limit=1"
